@@ -240,7 +240,7 @@ provenance and an SBOM:
 | Trigger | Tags |
 |---|---|
 | push to `main` | `latest`, `edge`, `sha-<commit>` |
-| tag `v1.2.3` (must match `__version__` in `app/__init__.py`) | `1.2.3`, `1.2`, `1` |
+| tag `v1.2.3` (must match `__version__` in `app/__init__.py`) | `1.2.3`, `1.2`, `1`, plus a GitHub release with the `## 1.2.3` section of `CHANGELOG.md` |
 | every Monday | rebuild of `main` without cache, for patched base images |
 | pull request | tests and build only, nothing pushed |
 

@@ -1,7 +1,8 @@
 # Test, build (linux/amd64 + linux/arm64) and publish the image to GitHub Container Registry.
 #
 #   push to main      -> ghcr.io/<owner>/shipshape:latest, :edge, :sha-<short>
-#   tag v1.2.3        -> :1.2.3, :1.2, :1   (the tag must match app/__init__.py __version__)
+#   tag v1.2.3        -> :1.2.3, :1.2, :1 and a GitHub release with the CHANGELOG.md section
+#                        (the tag must match app/__init__.py __version__)
 #   weekly schedule   -> rebuilds main so :latest picks up patched base images and OS packages
 #                        (Shipshape's self-update then rolls it out)
 #   pull request      -> tests + build only, nothing is pushed
@@ -120,3 +121,37 @@ jobs:
           no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  release:
+    # tag v1.2.3 -> GitHub release "Shipshape 1.2.3", notes = the "## 1.2.3" section of CHANGELOG.md
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 == "## " v { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section '## $version'"
+            exit 1
+          fi
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Shipshape ${GITHUB_REF_NAME#v}" --notes-file notes.md
