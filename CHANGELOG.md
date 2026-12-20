@@ -2,6 +2,19 @@
 
 The release workflow publishes the section of the tagged version as the GitHub release notes.
 
+## 1.0.1
+
+Adds the MIT license.
+
+```sh
+docker pull ghcr.io/philippleitenbauer/shipshape:1.0.1
+```
+
+- `LICENSE` (MIT) in the repository and in the image at `/app/LICENSE`; the image carries the
+  `org.opencontainers.image.licenses=MIT` label.
+- README: license section, with a note on the third-party software bundled in the image.
+- No functional changes since 1.0.0.
+
 ## 1.0.0
 
 First release.
