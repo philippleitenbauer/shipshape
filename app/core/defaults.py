@@ -48,6 +48,7 @@ DEFAULTS: dict[str, Any] = {
             "min_cvss": 0.0,
             "only_fixable": False,
             "kev_always": True,
+            "eol": True,              # runtimes / apps that reached (or near) end-of-life
             "updates": True,
             "newer_tags": False,
             "update_results": True,
@@ -57,7 +58,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "registries": [],                 # [{"registry": "ghcr.io", "username": "...", "password": "..."}]
     "hosts": {"offline_minutes": 15},
-    "enrichment": {"kev": True, "epss": True},
+    "enrichment": {"kev": True, "epss": True, "eol": True},
 }
 
 SECRET_FIELDS = (

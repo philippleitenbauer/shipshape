@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from ..core.eol import describe as eol_describe
 from ..core.refs import parse
 from ..core.util import now, short_digest, truncate
 from ..core.vulns import effective_score, sev_rank
@@ -272,8 +273,12 @@ class Notifier:
         vuln_keys: dict[str, tuple[dict, dict]] = {}
         upd_keys: dict[str, tuple[dict, dict]] = {}
         tag_keys: dict[str, tuple[dict, dict]] = {}
+        eol_keys: dict[str, tuple[dict, dict]] = {}
         for env in report.get("environments") or []:
             for c in env.get("containers") or []:
+                for e in Views.software_status(c, ctx):
+                    if e["status"] in ("eol", "eol_soon"):
+                        eol_keys[f"l|{host_id}|{c['name']}|{e['product']}|{e.get('cycle')}|{e['status']}"] = (c, e)
                 img = images.get(c["image_id"]) or {}
                 p = parse(c["image_ref"])
                 repo = p.short_name if p else None
@@ -297,6 +302,17 @@ class Notifier:
         new_v = self._new_keys(list(vuln_keys))
         new_u = self._new_keys(list(upd_keys))
         new_t = self._new_keys(list(tag_keys))
+        new_l = self._new_keys(list(eol_keys))
+
+        if new_l and ev.get("eol", True):
+            items = [eol_keys[k] for k in new_l]
+            eol_now = [(c, e) for c, e in items if e["status"] == "eol"]
+            soon = [(c, e) for c, e in items if e["status"] == "eol_soon"]
+            m = Message(f"{host_name}: end-of-life software in {len({c['name'] for c, _ in items})} container(s)",
+                        "warning", host_name, "eol")
+            m.section("No longer maintained", [f"{c['name']}: {eol_describe(e)} ({e.get('source')})" for c, e in eol_now][:25])
+            m.section("Reaching end-of-life soon", [f"{c['name']}: {eol_describe(e)}" for c, e in soon][:25])
+            self.emit(m)
 
         if new_v and ev.get("vulns"):
             items = [vuln_keys[k] for k in new_v]

@@ -4,6 +4,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any
 
+from ..core.eol import describe as eol_describe
+from ..core.eol import evaluate as eol_evaluate
 from ..core.policy import effective_policy
 from ..core.refs import parse
 from ..core.util import now
@@ -39,6 +41,7 @@ class Views:
             "ignores": ign_map,
             "hosts": {h["id"]: h for h in self.hub.list_hosts()},
             "min_age": float(settings["updates"].get("min_age_hours", 0)) * 3600,
+            "eol": self.hub.enricher.eol_data() if (settings.get("enrichment") or {}).get("eol", True) else None,
         }
 
     @staticmethod
@@ -67,7 +70,7 @@ class Views:
         environments: list[dict] = []
         hosts_out: list[dict] = []
         kpi = {"containers": 0, "running": 0, "environments": 0, "updates": 0, "critical": 0, "high": 0,
-               "kev": 0, "audit_high": 0, "unscanned": 0, "eosl": 0}
+               "kev": 0, "audit_high": 0, "unscanned": 0, "eosl": 0, "eol": 0, "eol_soon": 0}
         unique_vulns: set[tuple[str, str]] = set()
         for host_id, host in ctx["hosts"].items():
             rep = reports.get(host_id) or {}
@@ -106,6 +109,11 @@ class Views:
                 kpi["audit_high"] += e_out["audit"]["high"]
                 kpi["unscanned"] += sum(1 for c in e_out["containers"] if not c["scan"].get("scanned_at"))
                 kpi["eosl"] += sum(1 for c in e_out["containers"] if c["scan"].get("eosl"))
+                # containers running end-of-life software: base OS or a runtime / app
+                kpi["eol"] += sum(1 for c in e_out["containers"]
+                                  if c["scan"].get("eosl") or any(x["status"] == "eol" for x in c["eol"]))
+                kpi["eol_soon"] += sum(1 for c in e_out["containers"]
+                                       if any(x["status"] == "eol_soon" for x in c["eol"]))
             hosts_out.append(h)
         kpi["environments"] = len(environments)
         crit = high = kev = 0
@@ -220,6 +228,16 @@ class Views:
             reasons.append(f"base OS {img['os'].get('family')} {img['os'].get('name')} is end-of-life (no more security fixes)")
             if priority_rank(prio) < priority_rank("high"):
                 prio = "high"
+        software = self.software_status(c, ctx)
+        for e in software:
+            if e["status"] == "eol":
+                reasons.insert(0, eol_describe(e))
+                if priority_rank(prio) < priority_rank("high"):
+                    prio = "high"
+            elif e["status"] == "eol_soon":
+                reasons.append(eol_describe(e))
+                if priority_rank(prio) < priority_rank("medium"):
+                    prio = "medium"
         view = {k: c.get(k) for k in ("id", "name", "image_ref", "image_id", "image_created", "image_platform", "state",
                                        "health", "started_at", "restart_count", "project", "service", "ports",
                                        "network_mode", "is_self", "auto_remove", "labels", "audit", "restart_policy")}
@@ -238,11 +256,20 @@ class Views:
                 "newer": u.get("newer"), "first_seen": c.get("remote_first_seen"), "cooldown_remaining": cooldown,
                 "blocked": c.get("blocked"), "candidate": candidates.get(c["image_ref"]),
             },
+            "software": software,
+            "eol": [e for e in software if e["status"] in ("eol", "eol_soon")],
             "priority": prio,
             "reasons": reasons,
             "_vulns": active,
         })
         return view
+
+    @staticmethod
+    def software_status(c: dict, ctx: dict) -> list[dict]:
+        """Lifecycle status of the runtimes / apps detected in a container (empty if disabled)."""
+        if ctx.get("eol") is None:
+            return []
+        return [eol_evaluate(sw, ctx["eol"].get(sw.get("product"))) for sw in c.get("software") or [] if sw.get("product")]
 
     # ------------------------------------------------------------ details
     def image_vulns(self, host_id: str, image_id: str, include_ignored: bool = True) -> dict:

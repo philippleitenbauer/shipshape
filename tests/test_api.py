@@ -177,3 +177,28 @@ def test_first_run_setup_flow(tmp_path, monkeypatch):
         assert c.get("/api/overview").status_code == 200                                     # logged in
         assert not token_file.exists()
         assert c.post("/api/auth/setup", json=good, headers=XHR).status_code == 409           # one time only
+
+
+def test_end_of_life_software_in_views_and_notifications(env):
+    c, hub = env["client"], env["hub"]
+    ov = c.get("/api/overview").json()
+    assert ov["kpi"]["eol"] >= 2                                # demo: Node.js 20 and PostgreSQL 14
+    envs = c.get("/api/environments").json()["environments"]
+    immich = next(e for e in envs if e["name"] == "immich")
+    server = next(x for x in immich["containers"] if x["service"] == "immich-server")
+    node = next(s for s in server["software"] if s["product"] == "nodejs")
+    assert node["status"] == "eol" and node["source"] == "image variable NODE_VERSION"
+    assert server["eol"] and server["priority"] in ("high", "critical")
+    assert any("Node.js 20 is end-of-life" in r for r in immich["reasons"])
+
+    sent = []
+    env["mp"].setattr(type(hub.notifier), "emit", lambda self, m: sent.append(m))
+    hub.db.execute("DELETE FROM notified WHERE key LIKE 'l|%'")
+    report = hub.report(env["local"])
+    hub.notifier.on_report(env["local"], report, report)
+    msgs = [m for m in sent if m.event == "eol"]
+    assert len(msgs) == 1
+    assert "Node.js 20 is end-of-life" in msgs[0].text()
+    sent.clear()
+    hub.notifier.on_report(env["local"], report, report)       # same state -> no repeat
+    assert not [m for m in sent if m.event == "eol"]

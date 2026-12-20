@@ -27,6 +27,7 @@ from ..core.refs import find_newer_tag, parse, parse_version_tag, repo_digests_f
 from ..core.util import jdump, jload, new_id, now, short_digest, stable_hash
 from ..core.vulns import summarize, worse
 from .audit import audit_container
+from ..core.eol import detect_software
 from .compose import ComposeRunner, project_from_containers
 from .dockerapi import DockerHost, DockerUnavailable, normalize
 from .registry import RegistryClient, RegistryError
@@ -296,6 +297,7 @@ class Node:
                 ref_ids[ref] = self.docker.image_id_for(ref) if parse(ref) else None
             c["ref_image_id"] = ref_ids[ref]
             c["audit"] = audit_container(ins, image, c["is_self"])
+            c["software"] = detect_software(ref, image)
             containers.append(c)
         t = time.time()
         if t - self._host_info_at > 600 or not self._host_info:

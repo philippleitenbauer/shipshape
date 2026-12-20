@@ -245,7 +245,7 @@
           ${kpiCard("Actively exploited", k.kev, "listed in CISA KEV", k.kev ? "crit" : "ok", "#/vulnerabilities?kev=1")}
           ${kpiCard("Risky settings", k.audit_high, "high-severity config findings", k.audit_high ? "high" : "ok", "#/environments?status=issues")}
           ${multi ? kpiCard("Hosts online", `${k.hosts_online}/${k.hosts}`, "Docker hosts & NAS", k.hosts_online < k.hosts ? "high" : "ok", "#/hosts") : ""}
-          ${k.eosl ? kpiCard("End-of-life OS", k.eosl, "base images without fixes", "crit", "#/environments?status=vulnerable") : ""}
+          ${k.eol || k.eol_soon ? kpiCard("End-of-life software", k.eol, k.eol_soon ? `containers · ${k.eol_soon} more within 6 months` : "containers with an unmaintained OS, runtime or app", k.eol ? "crit" : "high", "#/environments?status=eol") : ""}
         </div>
         <div class="grid two mt-lg">
           <div class="panel"><div class="panel-h"><h2>Needs attention</h2><a class="right small" href="#/environments">All environments</a></div>
@@ -288,7 +288,7 @@
         <div class="row wrap mb">
           <div class="search">${icon("search")}<input id="env-q" placeholder="Search environments, containers, images…" value="${f.q}"></div>
           <select id="env-host" class="hidden"></select>
-          <div class="seg" id="env-status">${[["all", "All"], ["updates", "Updates"], ["vulnerable", "Vulnerable"], ["issues", "Config issues"]].map(([v, l]) => html`<button data-action="env-status" data-value="${v}" class="${f.status === v ? "on" : ""}">${l}</button>`)}</div>
+          <div class="seg" id="env-status">${[["all", "All"], ["updates", "Updates"], ["vulnerable", "Vulnerable"], ["eol", "End-of-life"], ["issues", "Config issues"]].map(([v, l]) => html`<button data-action="env-status" data-value="${v}" class="${f.status === v ? "on" : ""}">${l}</button>`)}</div>
           <div class="right row"><button id="bulk-btn" class="hidden" data-action="bulk-update">${icon("download")} Update all…</button></div>
         </div>
         <div id="page-body"><div class="empty"><div class="spinner"></div></div></div>`);
@@ -302,6 +302,7 @@
         if (f.status === "updates" && !e.update_count) return false;
         if (f.status === "vulnerable" && !(e.vulns.counts.CRITICAL || e.vulns.counts.HIGH || e.containers.some((c) => c.scan.eosl))) return false;
         if (f.status === "issues" && !(e.audit.high || e.audit.medium)) return false;
+        if (f.status === "eol" && !e.containers.some((c) => c.scan.eosl || c.eol.length)) return false;
         if (q) {
           const hay = [e.name, e.host_name, ...e.containers.flatMap((c) => [c.name, c.image_ref, c.service || ""])].join(" ").toLowerCase();
           if (!hay.includes(q)) return false;
@@ -370,13 +371,35 @@
     return bits;
   }
 
+  const EOL_TEXT = { eol: "end-of-life", eol_soon: "end-of-life soon", supported: "supported", unknown: "unknown" };
+  function eolBadge(x) {
+    const when = x.status === "eol" ? (x.eol_date ? `since ${x.eol_date}` : "") : `on ${x.eol_date} (${x.days_left} days)`;
+    const tip = `${x.label} ${x.cycle || x.version} ${EOL_TEXT[x.status]} ${when}. Detected from ${x.source}.${x.recommended ? ` Supported release: ${x.recommended}.` : ""}`;
+    return html` <span class="badge ${x.status === "eol" ? "crit" : "high"}" title="${tip}">${x.label} ${x.cycle || x.version} ${x.status === "eol" ? "EOL" : "EOL soon"}</span>`;
+  }
+  function softwareTable(e) {
+    const rows = e.containers.flatMap((c) => (c.software || []).map((x) => ({ c, x })));
+    if (!rows.length) return "";
+    const cls = { eol: "crit", eol_soon: "high", supported: "ok", unknown: "outline" };
+    return html`<h3 class="section-title">Software lifecycle</h3>
+      <div class="table-wrap"><table><thead><tr><th>Container</th><th>Software</th><th>Version</th><th>Status</th><th>End of life</th><th>Supported release</th></tr></thead><tbody>
+      ${rows.map(({ c, x }) => html`<tr><td>${c.service || c.name}</td><td>${x.label}</td>
+        <td><span class="mono">${x.version}</span><div class="small faint">${x.source}</div></td>
+        <td><span class="badge ${cls[x.status]}">${EOL_TEXT[x.status]}</span>${x.note ? html`<div class="small faint">${x.note}</div>` : ""}</td>
+        <td class="small">${x.eol_date || (x.status === "supported" ? "not announced" : "—")}</td>
+        <td class="small">${x.recommended ? `${x.recommended}${x.recommended_latest ? ` (${x.recommended_latest})` : ""}` : "—"}</td></tr>`)}
+      </tbody></table></div>
+      <div class="small faint mt">Lifecycle data: endoflife.date. Versions come from image variables and tags.</div>`;
+  }
+
   function containerTable(e) {
     return html`<div class="table-wrap"><table class="ctable"><thead><tr><th>Container</th><th>Image</th><th>State</th><th>Update</th><th>Vulnerabilities</th><th class="num">CVSS</th><th>Policy</th><th></th></tr></thead><tbody>
       ${e.containers.map((c) => html`<tr>
         <td><div class="row"><b class="ellipsis">${c.service || c.name}</b>${c.is_self ? html`<span class="badge accent">self</span>` : ""}</div>
           <div class="small faint">${c.service ? c.name : ""} ${(c.ports || []).slice(0, 3).map((p) => `${p.ip && p.ip !== "0.0.0.0" ? p.ip + ":" : ""}${p.host_port}→${p.container_port}`).join(", ")}${c.network_mode === "host" ? " host network" : ""}</div></td>
         <td><div class="img-ref">${c.image_ref}</div><div class="small faint">${c.image_created ? `built ${ago(c.image_created)}` : ""}${c.scan.os && c.scan.os.family ? ` · ${c.scan.os.family} ${c.scan.os.name || ""}` : ""}${c.scan.eosl ? "" : ""}</div>
-          ${c.scan.eosl ? html`<span class="badge crit" title="The base OS no longer receives security updates">OS end-of-life</span>` : ""}</td>
+          ${c.scan.eosl ? html`<span class="badge crit" title="The base OS no longer receives security updates">OS end-of-life</span>` : ""}
+          ${c.eol.map((x) => eolBadge(x))}</td>
         <td class="nowrap"><span class="status-dot ${c.state === "running" ? (c.health === "unhealthy" ? "warn" : "on") : "off"}"></span> ${c.state}${c.health ? html` <span class="small faint">(${c.health})</span>` : ""}</td>
         <td>${updateCell(c)}</td>
         <td>${c.scan.scanned_at ? html`<a href="#" data-action="show-vulns" data-host="${e.host_id}" data-image="${c.image_id}" data-name="${c.name}" title="Show vulnerabilities">${chips(c.vulns.counts)}</a>
@@ -456,7 +479,8 @@
             <div>Access mode</div><div>${cp.reachable ? (cp.mode === "local" ? "mounted at the same path" : "via helper container (only the docker socket needed)") : html`<span class="c-high">${cp.error || "not reachable"}</span> - updates fall back to recreating containers individually`}</div>
             ${cp.config_error ? html`<div>Compose warning</div><div class="small c-high">${cp.config_error}</div>` : ""}
             <div>Read</div><div>${ago(cp.probed_at)}</div>` : ""}
-        </div>`;
+        </div>
+        ${softwareTable(e)}`;
     },
     containers(e) { return containerTable(e); },
     vulns(e, d) {
@@ -729,6 +753,7 @@
       <div class="form-grid">
         ${F.check("enrichment.kev", "Flag CISA Known Exploited Vulnerabilities", "vulnerabilities attackers are using right now")}
         ${F.check("enrichment.epss", "Fetch EPSS exploit probability scores", "FIRST.org - probability of exploitation in the next 30 days")}
+        ${F.check("enrichment.eol", "Check runtimes and apps for end-of-life", "Node.js, Python, PHP, Java, PostgreSQL, MySQL, Redis, nginx, Nextcloud ... (endoflife.date)")}
       </div>${saveBar("scanner,enrichment")}</div></div>`,
     notifications: () => html`<div data-section="notifications">
       <div class="panel"><div class="panel-h"><h2>What to notify</h2></div><div class="panel-b">
@@ -739,6 +764,7 @@
           ${F.num("notifications.events.min_cvss", "Minimum CVSS score", { step: 0.1, help: "0 = use severity only" })}
           ${F.check("notifications.events.only_fixable", "Only vulnerabilities with a fix available")}
           ${F.check("notifications.events.kev_always", "Always notify actively exploited (KEV) vulnerabilities")}
+          ${F.check("notifications.events.eol", "Software reaching end-of-life (runtimes, databases, apps)")}
           ${F.check("notifications.events.updates", "New image updates available")}
           ${F.check("notifications.events.newer_tags", "Newer version tags")}
           ${F.check("notifications.events.update_results", "Update results (success, failure, rollback)")}

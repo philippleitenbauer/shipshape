@@ -476,7 +476,7 @@ class Hub:
                 if t - last_minute >= 60:
                     last_minute = t
                     self._minute_tasks()
-                if t - last_enrich >= 600:
+                if t - last_enrich >= 600 or (t - last_enrich >= 30 and self.enricher.eol_missing()):
                     last_enrich = t
                     threading.Thread(target=self._enrich_safe, daemon=True).start()
             except Exception as e:  # noqa: BLE001
@@ -487,6 +487,13 @@ class Hub:
         try:
             if self.enricher.refresh():
                 self.bump()
+                # new KEV / lifecycle data can turn existing findings into alerts; notification
+                # keys are de-duplicated, so this only sends what has not been sent before
+                for host_id, report in self.reports().items():
+                    try:
+                        self.notifier.on_report(host_id, report, report)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("notification processing failed: %s", e)
         except Exception as e:  # noqa: BLE001
             log.info("enrichment refresh failed: %s", e)
 

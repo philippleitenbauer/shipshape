@@ -15,6 +15,15 @@ What it does:
   and vector. Scores come from NVD first, then the vendor, then GHSA. Each CVE also shows its
   severity, whether a fixed version exists, whether it is on the CISA **KEV** list (known to be
   exploited) and its FIRST **EPSS** exploit probability.
+- **Flags end-of-life software.** Trivy reports an unmaintained base OS. On top of that,
+  Shipshape detects runtimes, databases and apps (Node.js, Python, PHP, Java, Go, Ruby, .NET,
+  PostgreSQL, MySQL, MariaDB, MongoDB, Redis, nginx, Tomcat, Traefik, Grafana, Nextcloud, …).
+  It reads the version from image variables like `NODE_VERSION` or `PG_MAJOR`, which derived
+  images inherit, and from the tag of official images (`node:14-alpine`). It then checks the
+  release line against [endoflife.date](https://endoflife.date). An end-of-life runtime raises
+  the container's priority, and you get one notification when software reaches end-of-life or
+  comes within 6 months of it. This matters because old release lines often stop getting CVEs
+  filed against them, so a low vulnerability count can hide the risk.
 - **Audits the configuration** of each container and compose file. It flags privileged mode, a
   mounted Docker socket, host network/PID, dangerous capabilities, sensitive host mounts
   (`/`, `/etc`, `/volume1`, `/share`…), secrets in environment variables, admin ports open on

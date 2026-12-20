@@ -1,4 +1,4 @@
-"""Exploit intelligence: CISA Known Exploited Vulnerabilities and FIRST EPSS scores.
+"""Exploit intelligence (CISA KEV, FIRST EPSS) and software lifecycle data (endoflife.date).
 
 CVSS says how bad a vulnerability *could* be; KEV says it *is being exploited* and EPSS
 estimates the probability of exploitation in the next 30 days.  Together they help to
@@ -22,6 +22,9 @@ log = logging.getLogger("shipshape.enrich")
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://api.first.org/data/v1/epss"
+EOL_URL = "https://endoflife.date/api/{product}.json"
+EOL_MAX_AGE = 24 * 3600
+EOL_FIELDS = ("cycle", "eol", "latest", "lts", "support", "releaseDate")
 
 
 class Enricher:
@@ -29,6 +32,8 @@ class Enricher:
         self.hub = hub
         self._cache: dict[str, dict] = {}
         self._loaded = False
+        self._eol: dict[str, list[dict]] | None = None
+        self._eol_probe = 0.0
         self._lock = threading.Lock()
 
     def lookup(self) -> dict[str, dict]:
@@ -37,6 +42,62 @@ class Enricher:
                 self._cache = {r["vuln_id"]: r for r in self.hub.db.query("SELECT * FROM enrich")}
                 self._loaded = True
             return self._cache
+
+    # ------------------------------------------------------------ lifecycle data
+    def eol_data(self) -> dict[str, list[dict]]:
+        """product -> release cycles (newest first), as cached from endoflife.date."""
+        with self._lock:
+            if self._eol is None:
+                raw = self.hub.db.kv_get("meta", "eol_data", {}) or {}
+                self._eol = {p: d.get("cycles") or [] for p, d in raw.items()}
+            return self._eol
+
+    def eol_missing(self) -> bool:
+        """New products without lifecycle data (looked at once a minute)."""
+        t = time.time()
+        if t - self._eol_probe < 60:
+            return False
+        self._eol_probe = t
+        if self.hub.cfg.demo or not (self.hub.settings().get("enrichment") or {}).get("eol", True):
+            return False
+        return bool(self._all_products() - set(self.eol_data()))
+
+    def _all_products(self) -> set[str]:
+        from ..core.eol import PRODUCTS
+        out = set()
+        for rep in self.hub.reports().values():
+            for env in rep.get("environments") or []:
+                for c in env.get("containers") or []:
+                    for sw in c.get("software") or []:
+                        if sw.get("product") in PRODUCTS:
+                            out.add(sw["product"])
+        return out
+
+    def _refresh_eol(self, client: httpx.Client, products: set[str]) -> bool:
+        data = self.hub.db.kv_get("meta", "eol_data", {}) or {}
+        changed = False
+        for product in sorted(products):
+            entry = data.get(product) or {}
+            if time.time() - (entry.get("fetched_at") or 0) < EOL_MAX_AGE:
+                continue
+            if time.time() - (entry.get("failed_at") or 0) < 3600:
+                continue
+            try:
+                r = client.get(EOL_URL.format(product=product))
+                r.raise_for_status()
+                cycles = [{k: c.get(k) for k in EOL_FIELDS if k in c} for c in r.json() if isinstance(c, dict)]
+            except (httpx.HTTPError, ValueError) as e:
+                log.info("endoflife.date unavailable for %s: %s", product, e)
+                data[product] = {**entry, "failed_at": time.time()}   # keep the last known data, retry in 1 h
+                continue
+            if cycles != entry.get("cycles"):
+                changed = True
+            data[product] = {"fetched_at": time.time(), "cycles": cycles}
+            time.sleep(0.2)
+        self.hub.db.kv_set("meta", "eol_data", data)
+        with self._lock:
+            self._eol = None
+        return changed
 
     def _all_cves(self) -> set[str]:
         ids = set()
@@ -53,10 +114,15 @@ class Enricher:
             return False
         settings = self.hub.settings().get("enrichment") or {}
         cves = self._all_cves()
-        if not cves:
+        products = self._all_products() if settings.get("eol", True) else set()
+        if not cves and not products:
             return False
         changed = False
         with httpx.Client(timeout=30, headers={"User-Agent": "shipshape/1.0"}, follow_redirects=True) as client:
+            if products:
+                changed |= self._refresh_eol(client, products)
+            if not cves:
+                return changed
             if settings.get("kev", True):
                 changed |= self._refresh_kev(client, cves)
             if settings.get("epss", True):

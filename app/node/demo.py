@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
+import os
 import random
 import threading
 import time
 
 from .. import __version__
+from ..core.eol import detect_software
 from ..core.util import new_id, now, stable_hash
 
 PKGS = [("openssl", "3.0.11-1"), ("libc6", "2.36-9"), ("zlib1g", "1.2.13"), ("curl", "7.88.1-10"), ("libxml2", "2.9.14"),
@@ -146,6 +149,7 @@ class DemoNode:
                 audit.append({"rule": "root_user", "severity": "low", "title": "Process runs as root inside the container", "detail": "", "fix": ""})
                 audit.append({"rule": "no_limits", "severity": "info", "title": "No CPU/memory limits", "detail": "", "fix": ""})
                 c["audit"] = audit
+                c["software"] = detect_software(ref, {"Config": {"Env": DEMO_ENV.get(ref, [])}})
                 env["containers"].append(c)
                 eosl = name == "watchtower-old"
                 images[iid] = {"refs": [ref], "scanned_at": now() - r.randint(1, 20) * 3600, "status": "ok", "error": None,
@@ -283,7 +287,28 @@ class DemoNode:
         return stable_hash({k: v for k, v in report.items() if k not in ("generated_at", "current_job")})
 
 
+# version variables the real images carry (what detect_software reads)
+DEMO_ENV = {
+    "ghcr.io/immich-app/immich-server:v1.119.0": ["NODE_VERSION=20.18.0"],
+    "ghcr.io/immich-app/immich-machine-learning:v1.119.0": ["PYTHON_VERSION=3.11.10"],
+    "tensorchord/pgvecto-rs:pg14-v0.2.0": ["PG_MAJOR=14", "PG_VERSION=14.13-1.pgdg120+1"],
+    "redis:7.2-alpine": ["REDIS_VERSION=7.2.5"],
+    "nextcloud:29-apache": ["PHP_VERSION=8.2.24", "NEXTCLOUD_VERSION=29.0.8"],
+    "mariadb:10.11": ["MARIADB_VERSION=1:10.11.9+maria~ubu2204"],
+    "redis:7-alpine": ["REDIS_VERSION=7.4.1"],
+    "redis:7": ["REDIS_VERSION=7.4.1"],
+    "ghcr.io/paperless-ngx/paperless-ngx:2.11": ["PYTHON_VERSION=3.11.9"],
+}
+
+
 def seed_enrichment(db) -> None:
+    path = os.path.join(os.path.dirname(__file__), "demo_eol.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            products = json.load(f)["products"]
+        db.kv_set("meta", "eol_data", {p: {"fetched_at": now(), "cycles": c} for p, c in products.items()})
+    except (OSError, ValueError, KeyError):
+        pass
     rows = [("CVE-2021-44228", 1, "2021-12-10", 1, 0.97, 0.99), ("CVE-2023-44487", 1, "2023-10-10", 0, 0.82, 0.98),
             ("CVE-2024-3094", 1, "2024-04-01", 0, 0.41, 0.97), ("CVE-2023-4911", 1, "2023-11-21", 0, 0.12, 0.95)]
     for r in rows:
