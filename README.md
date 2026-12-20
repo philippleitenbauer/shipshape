@@ -49,9 +49,13 @@ that platform.
 
 ## Quick start (standalone)
 
+The image is published to `ghcr.io/philippleitenbauer/shipshape` for linux/amd64 and
+linux/arm64. All you need is `docker-compose.yml` from this repository:
+
 ```sh
-git clone <this repo> shipshape && cd shipshape
-docker compose up -d --build
+mkdir shipshape && cd shipshape
+curl -fsSLO https://raw.githubusercontent.com/philippleitenbauer/shipshape/main/docker-compose.yml
+docker compose up -d
 docker compose logs shipshape        # first start prints a one-time setup token
 ```
 
@@ -64,9 +68,9 @@ The first check starts a minute after startup. Trivy downloads its vulnerability
 
 ### Synology DSM 7.2+ (Container Manager)
 
-1. Copy this folder to `/volume1/docker/shipshape` (File Station).
+1. Put `docker-compose.yml` into `/volume1/docker/shipshape` (File Station).
 2. Container Manager → **Project** → **Create** → path `/volume1/docker/shipshape`, source
-   "Use existing docker-compose.yml" → Next → Done. DSM builds the image and starts it.
+   "Use existing docker-compose.yml" → Next → Done. DSM pulls the image and starts it.
 3. Container Manager → Container → `shipshape` → Log shows the setup token.
 
 DSM projects keep their compose files in the project folder. Shipshape reads them through a
@@ -75,10 +79,8 @@ into Shipshape.
 
 ### QNAP QTS / QuTS hero (Container Station 3)
 
-1. Copy this folder to `/share/Container/shipshape`.
-2. Container Station → **Applications** → **Create** → paste `docker-compose.yml`. If you
-   paste it instead of using the folder, replace `build: .` with a published `image:`, or
-   build first over SSH: `cd /share/Container/shipshape && docker compose build`.
+1. Container Station → **Applications** → **Create** → paste `docker-compose.yml`.
+2. Container Station pulls the image and starts it; the application log shows the setup token.
 3. On older Container Station versions the socket is `/var/run/system-docker.sock`. Mount it
    as `/var/run/system-docker.sock:/var/run/docker.sock`.
 
@@ -94,7 +96,7 @@ the same way.
  VM    (agent) ──┘   outbound only          + its own Docker host
 ```
 
-1. Start the server on one machine: `cd examples/server && docker compose up -d --build`.
+1. Start the server on one machine with `examples/server/docker-compose.yml`: `docker compose up -d`.
    Port 18930 serves the portal and port 18931 serves the agent endpoint (self-signed certificate).
 2. In the portal go to **Hosts → Add host**. It shows the token, the server certificate
    fingerprint and a ready-made compose file.
@@ -157,9 +159,9 @@ one is healthy. If the new one fails, the old one is renamed back and started.
 **Self-update.** Shipshape pulls its new image and then starts a detached helper container
 that recreates Shipshape. For compose that's `docker compose up -d --no-deps shipshape`; with
 `build:` it rebuilds with fresh base images. After the restart, the new instance confirms the
-result in the job log. When you build the image locally (the default `build: .`), self-update
-refreshes the base image and OS packages. New Shipshape code arrives with `git pull` plus
-self-update.
+result in the job log. The published image is rebuilt every week from fresh base images, so
+self-update also delivers OS patches. If you build locally (`build: .`), self-update rebuilds
+with fresh base images instead; new Shipshape code then arrives with `git pull` plus self-update.
 
 ## Configuration
 
@@ -229,6 +231,20 @@ MODE=server DEMO=true DATA_DIR=./.demo-data ADMIN_PASSWORD=demo-password-123 pyt
 
 Open `http://localhost:18930` and log in as `admin` / `demo-password-123`. Two demo hosts
 (Synology, QNAP) with realistic findings are included, and their updates are simulated.
+
+## Images and releases
+
+`.github/workflows/image.yml` runs the tests and builds linux/amd64 + linux/arm64 images with
+provenance and an SBOM:
+
+| Trigger | Tags |
+|---|---|
+| push to `main` | `latest`, `edge`, `sha-<commit>` |
+| tag `v1.2.3` (must match `__version__` in `app/__init__.py`) | `1.2.3`, `1.2`, `1` |
+| every Monday | rebuild of `main` without cache, for patched base images |
+| pull request | tests and build only, nothing pushed |
+
+Pin `:1` to stay on one major version. `:latest` follows `main`.
 
 ## Development
 

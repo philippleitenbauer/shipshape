@@ -17,3 +17,4 @@ docker-compose*.yml
 compose*.yml
 examples
 .env
+.github

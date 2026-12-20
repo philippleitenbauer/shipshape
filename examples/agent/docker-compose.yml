@@ -3,14 +3,14 @@
 # The agent connects OUT to the central server over HTTPS (long-poll): no ports are
 # opened on this host.  Get the three values from the portal: Hosts > Add host.
 #
-#   docker compose up -d --build      (or use a published image and drop "build")
+#   docker compose up -d
 
 name: shipshape-agent
 
 services:
   shipshape-agent:
-    build: ../..
-    image: shipshape:latest
+    image: ghcr.io/philippleitenbauer/shipshape:latest   # use the same version as the server
+    # build: ../..                   # build from the repository instead
     container_name: shipshape-agent
     restart: unless-stopped
     environment:

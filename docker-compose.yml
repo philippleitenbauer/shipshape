@@ -1,6 +1,6 @@
 # Shipshape - standalone (one Docker host / NAS, portal included)
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #   docker compose logs shipshape      # shows the one-time setup token on first start
 #   open http://<host>:18930
 #
@@ -13,8 +13,8 @@ name: shipshape
 
 services:
   shipshape:
-    build: .
-    image: shipshape:latest           # or a published image, e.g. ghcr.io/<you>/shipshape:1
+    image: ghcr.io/philippleitenbauer/shipshape:latest   # or pin a major version: ...:1
+    # build: .                       # build from this folder instead (then: docker compose up -d --build)
     container_name: shipshape
     restart: unless-stopped
     environment:

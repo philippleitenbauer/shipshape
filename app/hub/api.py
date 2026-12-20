@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .. import __version__
+from .. import DEFAULT_IMAGE, __version__
 from ..config import Config
 from ..core.policy import POLICIES
 from ..core.util import jload, now
@@ -405,6 +405,16 @@ def create_app(cfg: Config, hub: Hub, auth: Auth, tls_info: dict | None = None) 
             "port": cfg.port,
         }
 
+    def _agent_image() -> str:
+        """The image the server itself runs, if it came from a registry; else the published one."""
+        for rep in hub.reports().values():
+            for env in rep.get("environments") or []:
+                for c in env.get("containers") or []:
+                    ref = c.get("image_ref") or ""
+                    if c.get("is_self") and "/" in ref and "@" not in ref:
+                        return ref
+        return DEFAULT_IMAGE
+
     def _agent_snippet(request: Request, token: str, name: str) -> dict:
         host = (request.headers.get("host") or "shipshape-server").split(":")[0]
         if tls_info:
@@ -414,7 +424,7 @@ def create_app(cfg: Config, hub: Hub, auth: Auth, tls_info: dict | None = None) 
         lines = [
             "services:",
             "  shipshape-agent:",
-            "    image: shipshape:latest   # same image as the server",
+            f"    image: {_agent_image()}",
             "    container_name: shipshape-agent",
             "    restart: unless-stopped",
             "    environment:",
@@ -427,9 +437,11 @@ def create_app(cfg: Config, hub: Hub, auth: Auth, tls_info: dict | None = None) 
         if url.startswith("http://"):
             lines.append("      ALLOW_INSECURE_HTTP: \"true\"   # only on a trusted LAN - prefer https")
         lines += [
-            "      TZ: Europe/Berlin",
+            f"      TZ: {os.environ.get('TZ') or 'UTC'}",
             "    labels:",
             "      shipshape.self: \"true\"",
+            "    security_opt:",
+            "      - no-new-privileges:true",
             "    volumes:",
             "      - /var/run/docker.sock:/var/run/docker.sock",
             "      - shipshape-agent-data:/data",

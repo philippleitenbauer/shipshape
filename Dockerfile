@@ -3,7 +3,7 @@
 # Shipshape - container update & vulnerability manager.
 # One image for every mode: MODE=standalone (default) | server | agent
 #
-#   docker compose up -d --build
+#   docker build -t shipshape .      (CI publishes ghcr.io/philippleitenbauer/shipshape)
 #
 # Tool versions are pinned on purpose.  Trivy v0.69.4 was a compromised release
 # (March 2026): never use "latest" for the scanner, bump deliberately.
@@ -25,6 +25,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TLS_PORT=18931
 
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends tini ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/*
 

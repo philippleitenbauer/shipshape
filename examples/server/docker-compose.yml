@@ -1,6 +1,6 @@
 # Shipshape - central server (one portal for many Docker hosts / NAS devices)
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #
 # Port 18930  portal (HTTP; put a reverse proxy with TLS in front if it leaves your LAN)
 # Port 18931  agent endpoint (HTTPS, self-signed; agents pin its SHA-256 fingerprint)
@@ -15,8 +15,8 @@ name: shipshape-server
 
 services:
   shipshape:
-    build: ../..
-    image: shipshape:latest
+    image: ghcr.io/philippleitenbauer/shipshape:latest
+    # build: ../..                   # build from the repository instead
     container_name: shipshape-server
     restart: unless-stopped
     environment:

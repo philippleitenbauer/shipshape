@@ -2,3 +2,5 @@
 
 __version__ = "1.0.0"
 APP_NAME = "Shipshape"
+# published by .github/workflows/image.yml; used where no better reference is known
+DEFAULT_IMAGE = "ghcr.io/philippleitenbauer/shipshape:latest"
