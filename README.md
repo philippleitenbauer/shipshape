@@ -106,6 +106,35 @@ accept a fixed set of job types (check, scan, update, self-update). Each agent h
 which you can rotate or revoke in the portal. With `AGENT_READONLY=true` a host only reports
 and refuses every change.
 
+### Over Tailscale
+
+Shipshape works over a tailnet without code changes.
+
+**Portal (port 18930)**
+
+- Open `http://<tailscale-ip>:18930` directly. Docker publishes the port on all interfaces,
+  so the tailnet reaches it.
+- For HTTPS with a real certificate, use Tailscale Serve: `tailscale serve --bg 18930`, then
+  open `https://<machine>.<tailnet>.ts.net`. Set **`TRUST_PROXY=true`**. Without it, every
+  request appears to come from 127.0.0.1, so the login throttle (10 failures in 15 minutes)
+  would lock everyone out at once. It also makes the session cookie HTTPS-only. Serve keeps
+  the original Host header, so the cross-site request check works unchanged.
+- Don't use **Tailscale Funnel**. It puts the portal on the public internet, and whoever
+  controls Shipshape controls the Docker host.
+
+**Agents (port 18931)**
+
+- Set `SERVER_URL` to the server's Tailscale IP, e.g. `https://100.101.102.103:18931`. Agents
+  trust the server by its certificate fingerprint, not its name, so a bare IP is fine. Prefer
+  the IP over the MagicDNS name, because containers often can't resolve MagicDNS names.
+- Don't route agents through Tailscale Serve. Its certificate renews about every 90 days, which
+  changes the fingerprint and disconnects agents until `SERVER_FINGERPRINT` is updated.
+- **Synology:** by default the Tailscale package only accepts connections *into* the NAS, so a
+  container on it can't reach other tailnet addresses. If an agent on a Synology logs "server
+  unreachable" while the portal works, enable outbound connections as described in Tailscale's
+  Synology guide. Other NAS Tailscale packages may have the same limitation: test with
+  `docker run --rm curlimages/curl -sk https://<server-tailscale-ip>:18931/healthz`.
+
 ## How updates work
 
 **Compose projects.** Shipshape runs the real `docker compose` with the project's own files,
