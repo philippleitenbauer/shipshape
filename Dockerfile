@@ -40,6 +40,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+COPY LICENSE ./
 COPY app ./app
 
 # Fail the build early if a tool is missing or not executable on this architecture.
@@ -58,6 +59,7 @@ ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["python", "-m", "app"]
 
 LABEL org.opencontainers.image.title="Shipshape" \
+      org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.description="Docker / compose update manager with vulnerability scanning (Trivy, CVSS, KEV, EPSS)"
 # No shipshape.self label here: helper containers run from this image and would inherit it.
 # The compose files set it on the service instead.

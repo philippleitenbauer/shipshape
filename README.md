@@ -256,3 +256,13 @@ python -m pytest
 Layout: `app/node` (Docker access, scanning, updates; runs on every host), `app/hub` (state,
 API, notifications, portal backend), `app/agent` (agent transport), `app/web` (portal, no
 build step).
+
+## License
+
+[MIT](LICENSE). The software is provided "as is", without warranty of any kind. Shipshape
+pulls images and recreates containers on your hosts, so keep backups of your data and
+compose files, and try `notify` before you switch environments to `auto`.
+
+The container image also bundles third-party software under its own licenses, including
+Trivy, the Docker CLI with the compose and buildx plugins, Python and the packages in
+`requirements.txt`.

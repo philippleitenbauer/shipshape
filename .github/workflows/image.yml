@@ -104,6 +104,7 @@ jobs:
             type=ref,event=pr
           labels: |
             org.opencontainers.image.title=Shipshape
+            org.opencontainers.image.licenses=MIT
             org.opencontainers.image.description=Docker / compose update manager with vulnerability scanning (Trivy, CVSS, KEV, EPSS, end-of-life)
 
       - name: Build and push
