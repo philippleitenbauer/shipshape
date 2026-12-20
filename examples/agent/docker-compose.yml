@@ -16,7 +16,7 @@ services:
     environment:
       MODE: agent
       TZ: ${TZ:-UTC}
-      SERVER_URL: https://central.lan:8443
+      SERVER_URL: https://central.lan:18931
       AGENT_TOKEN: "paste-token-from-portal"
       SERVER_FINGERPRINT: "AA:BB:...:FF"     # SHA-256 of the server certificate (pinned)
       # HOST_NAME: qnap-ts464

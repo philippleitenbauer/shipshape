@@ -29,8 +29,8 @@ class Config:
     mode: str = "standalone"            # standalone | server | agent
     data_dir: str = "/data"
     host: str = "0.0.0.0"
-    port: int = 8080
-    tls_port: int = 8443
+    port: int = 18930
+    tls_port: int = 18931
     tls_mode: str = "auto"              # auto | off | selfsigned | custom
     tls_cert: str = ""
     tls_key: str = ""
@@ -86,8 +86,8 @@ def load() -> Config:
         mode=mode,
         data_dir=os.environ.get("DATA_DIR", "/data"),
         host=os.environ.get("HOST", "0.0.0.0"),
-        port=_int("PORT", 8080),
-        tls_port=_int("TLS_PORT", 8443),
+        port=_int("PORT", 18930),
+        tls_port=_int("TLS_PORT", 18931),
         tls_mode=os.environ.get("TLS_MODE", "auto").strip().lower(),
         tls_cert=os.environ.get("TLS_CERT", ""),
         tls_key=os.environ.get("TLS_KEY", ""),

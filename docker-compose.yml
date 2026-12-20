@@ -2,7 +2,7 @@
 #
 #   docker compose up -d --build
 #   docker compose logs shipshape      # shows the one-time setup token on first start
-#   open http://<host>:8080
+#   open http://<host>:18930
 #
 # Synology (Container Manager > Project > Create) and QNAP (Container Station >
 # Applications > Create) accept this file unchanged.  Put it in its own folder, e.g.
@@ -26,7 +26,7 @@ services:
       # AGENT_READONLY: "true"         # report only, never update anything on this host
       # METRICS_TOKEN: ...             # enables /metrics (Prometheus) with this bearer token
     ports:
-      - "8080:8080"
+      - "18930:18930"
     volumes:
       # The Docker socket: Shipshape needs it to inspect, pull and recreate containers.
       # QNAP Container Station: if /var/run/docker.sock is missing, use

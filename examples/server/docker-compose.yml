@@ -2,8 +2,8 @@
 #
 #   docker compose up -d --build
 #
-# Port 8080  portal (HTTP; put a reverse proxy with TLS in front if it leaves your LAN)
-# Port 8443  agent endpoint (HTTPS, self-signed; agents pin its SHA-256 fingerprint)
+# Port 18930  portal (HTTP; put a reverse proxy with TLS in front if it leaves your LAN)
+# Port 18931  agent endpoint (HTTPS, self-signed; agents pin its SHA-256 fingerprint)
 #
 # Add hosts in the portal under Hosts > Add host: it shows the token, the fingerprint and
 # a ready-to-paste compose file for the agent (see ../agent).
@@ -27,8 +27,8 @@ services:
       # LOCAL_NODE: "false"
       # TRUST_PROXY: "true"            # behind a reverse proxy that sets X-Forwarded-*
     ports:
-      - "8080:8080"
-      - "8443:8443"
+      - "18930:18930"
+      - "18931:18931"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - shipshape-data:/data

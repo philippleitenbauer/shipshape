@@ -46,7 +46,7 @@ docker compose up -d --build
 docker compose logs shipshape        # first start prints a one-time setup token
 ```
 
-Open `http://<host>:8080`, enter the setup token and create the admin account. The token is
+Open `http://<host>:18930`, enter the setup token and create the admin account. The token is
 also stored in the data volume as `setup-token.txt`. To skip this step, set `ADMIN_PASSWORD`
 for the first start and remove it afterwards.
 
@@ -86,7 +86,7 @@ the same way.
 ```
 
 1. Start the server on one machine: `cd examples/server && docker compose up -d --build`.
-   Port 8080 serves the portal and port 8443 serves the agent endpoint (self-signed certificate).
+   Port 18930 serves the portal and port 18931 serves the agent endpoint (self-signed certificate).
 2. In the portal go to **Hosts → Add host**. It shows the token, the server certificate
    fingerprint and a ready-made compose file.
 3. Start the agent on each host with that compose file (`examples/agent` is a template).
@@ -125,6 +125,11 @@ self-update.
 
 ## Configuration
 
+**Ports.** The defaults are 18930 (portal) and 18931 (agent endpoint, server mode). They are
+deliberately unusual, so they don't clash with the NAS admin UI (QNAP uses 8080, Synology
+5000/5001) or with common apps. To use another host port, change only the left side of the
+mapping in the compose file, e.g. `"9000:18930"`.
+
 Almost everything is set in the portal (**Settings**): schedule (interval, daily at a time on
 chosen weekdays, or manual), maintenance window, cooldown, rollback, image pruning, scanner
 options, registries, notifications, and the self-update policy. Environment variables:
@@ -133,7 +138,7 @@ options, registries, notifications, and the self-update policy. Environment vari
 |---|---|---|
 | `MODE` | `standalone` | `standalone`, `server` or `agent` |
 | `TZ` | UTC | time zone for schedules and maintenance windows |
-| `PORT` / `TLS_PORT` | 8080 / 8443 | HTTP portal / HTTPS (server mode) |
+| `PORT` / `TLS_PORT` | 18930 / 18931 | HTTP portal / HTTPS (server mode) |
 | `TLS_MODE` | `auto` | `auto` (self-signed in server mode), `off`, `selfsigned`, `custom` (+ `TLS_CERT`, `TLS_KEY`) |
 | `HOST_NAME` | container hostname | name of this host in the portal |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | admin / – | create the first account without the setup token |
@@ -184,7 +189,7 @@ pip install -r requirements.txt
 MODE=server DEMO=true DATA_DIR=./.demo-data ADMIN_PASSWORD=demo-password-123 python -m app
 ```
 
-Open `http://localhost:8080` and log in as `admin` / `demo-password-123`. Two demo hosts
+Open `http://localhost:18930` and log in as `admin` / `demo-password-123`. Two demo hosts
 (Synology, QNAP) with realistic findings are included, and their updates are simulated.
 
 ## Development

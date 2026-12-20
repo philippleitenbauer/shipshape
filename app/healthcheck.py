@@ -24,7 +24,7 @@ def main() -> int:
             return 1
         print(f"heartbeat {age:.0f}s ago")
         return 0 if age < 900 else 1
-    port = os.environ.get("PORT", "8080").strip() or "8080"
+    port = os.environ.get("PORT", "18930").strip() or "18930"
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=5) as r:
             return 0 if r.status == 200 else 1

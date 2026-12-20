@@ -21,8 +21,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/data \
-    PORT=8080 \
-    TLS_PORT=8443
+    PORT=18930 \
+    TLS_PORT=18931
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini ca-certificates tzdata \
@@ -46,7 +46,7 @@ RUN docker --version && docker compose version && trivy --version \
  && python -c "import app.__main__, app.node.engine, app.agent.client, app.hub.api"
 
 VOLUME ["/data"]
-EXPOSE 8080 8443
+EXPOSE 18930 18931
 
 # Runs as root: the Docker socket is root-equivalent anyway, and its group id differs
 # between Linux distributions, Synology DSM and QNAP QTS.  See README "Security".
