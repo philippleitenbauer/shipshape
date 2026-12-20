@@ -1,0 +1,44 @@
+# Shipshape - central server (one portal for many Docker hosts / NAS devices)
+#
+#   docker compose up -d --build
+#
+# Port 8080  portal (HTTP; put a reverse proxy with TLS in front if it leaves your LAN)
+# Port 8443  agent endpoint (HTTPS, self-signed; agents pin its SHA-256 fingerprint)
+#
+# Add hosts in the portal under Hosts > Add host: it shows the token, the fingerprint and
+# a ready-to-paste compose file for the agent (see ../agent).
+#
+# The server also manages its own Docker host when the socket is mounted.  Remove the
+# socket line (or set LOCAL_NODE=false) for a pure central server.
+
+name: shipshape-server
+
+services:
+  shipshape:
+    build: ../..
+    image: shipshape:latest
+    container_name: shipshape-server
+    restart: unless-stopped
+    environment:
+      MODE: server
+      TZ: ${TZ:-UTC}
+      TLS_MODE: selfsigned             # or: custom + TLS_CERT/TLS_KEY (files under /data)
+      # HOST_NAME: central
+      # LOCAL_NODE: "false"
+      # TRUST_PROXY: "true"            # behind a reverse proxy that sets X-Forwarded-*
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - shipshape-data:/data
+    labels:
+      shipshape.self: "true"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  shipshape-data:

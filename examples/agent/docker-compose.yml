@@ -1,0 +1,36 @@
+# Shipshape - agent (one per additional Docker host / NAS)
+#
+# The agent connects OUT to the central server over HTTPS (long-poll): no ports are
+# opened on this host.  Get the three values from the portal: Hosts > Add host.
+#
+#   docker compose up -d --build      (or use a published image and drop "build")
+
+name: shipshape-agent
+
+services:
+  shipshape-agent:
+    build: ../..
+    image: shipshape:latest
+    container_name: shipshape-agent
+    restart: unless-stopped
+    environment:
+      MODE: agent
+      TZ: ${TZ:-UTC}
+      SERVER_URL: https://central.lan:8443
+      AGENT_TOKEN: "paste-token-from-portal"
+      SERVER_FINGERPRINT: "AA:BB:...:FF"     # SHA-256 of the server certificate (pinned)
+      # HOST_NAME: qnap-ts464
+      # AGENT_READONLY: "true"               # this host only reports, the server cannot update it
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - shipshape-agent-data:/data            # caches the Trivy DB and the last config
+    labels:
+      shipshape.self: "true"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  shipshape-agent-data:

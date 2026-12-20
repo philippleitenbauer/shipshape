@@ -1,0 +1,199 @@
+# Shipshape
+
+Shipshape is a container update manager with vulnerability scanning and a web portal. It runs
+as a container next to your other containers: on plain Linux, Synology DSM (Container Manager)
+or QNAP QTS (Container Station). It talks to Docker through the socket file.
+
+What it does:
+
+- **Finds** every container on the host and groups it into its **compose project** (from the
+  `com.docker.compose.*` labels) or treats it as a **standalone container**.
+- **Checks for updates** by comparing the local image digest with the registry digest for the
+  same tag. This works for multi-arch images, private registries and Docker Hub rate limits. It also
+  points out newer version tags (for example `1.4.2` → `1.5.0`) without acting on them.
+- **Scans images** with [Trivy](https://trivy.dev) and shows every CVE with its **CVSS score**
+  and vector. Scores come from NVD first, then the vendor, then GHSA. Each CVE also shows its
+  severity, whether a fixed version exists, whether it is on the CISA **KEV** list (known to be
+  exploited) and its FIRST **EPSS** exploit probability.
+- **Audits the configuration** of each container and compose file. It flags privileged mode, a
+  mounted Docker socket, host network/PID, dangerous capabilities, sensitive host mounts
+  (`/`, `/etc`, `/volume1`, `/share`…), secrets in environment variables, admin ports open on
+  `0.0.0.0`, root user, missing limits or health checks, `:latest` tags, and images older than a year.
+- **Ranks** environments by priority, for example "critical CVE on KEV in an exposed container". The
+  portal shows why each one got its rank.
+- **Updates** on your terms. The policy is `auto`, `notify` or `ignore`, set per container, per
+  compose project or globally. Auto-updates only run in a maintenance window, after a cooldown
+  (new image at least N hours old), and optionally only if the new image is not worse.
+  Manual updates are one click per environment, a bulk action, or per compose service.
+- **Rolls back** if an updated container does not come up healthy. Shipshape then blocks that digest so
+  auto-update won't try it again.
+- **Notifies** about new findings only (no repeats) by e-mail (SMTP), Telegram, or
+  webhook (generic JSON, Discord, Slack, ntfy, Gotify).
+- **Updates itself** from the portal (manual or automatic). It does this through a short-lived
+  helper container, so it never cuts itself off mid-update.
+- **Scales out**: run it standalone, or as a central server with an agent on each Docker host / NAS.
+
+**Platforms:** linux/amd64 and linux/arm64. That covers Intel/AMD Synology "+" models,
+x86 and ARMv8 QNAP models, and Raspberry Pi 4/5 with a 64-bit OS. 32-bit ARM (armv7) is
+untested: the build fails early (at the `trivy --version` step) if a base image is missing for
+that platform.
+
+## Quick start (standalone)
+
+```sh
+git clone <this repo> shipshape && cd shipshape
+docker compose up -d --build
+docker compose logs shipshape        # first start prints a one-time setup token
+```
+
+Open `http://<host>:8080`, enter the setup token and create the admin account. The token is
+also stored in the data volume as `setup-token.txt`. To skip this step, set `ADMIN_PASSWORD`
+for the first start and remove it afterwards.
+
+The first check starts a minute after startup. Trivy downloads its vulnerability database
+(about 80 MB, cached in `/data/trivy-cache`), so the first scan takes a few minutes.
+
+### Synology DSM 7.2+ (Container Manager)
+
+1. Copy this folder to `/volume1/docker/shipshape` (File Station).
+2. Container Manager → **Project** → **Create** → path `/volume1/docker/shipshape`, source
+   "Use existing docker-compose.yml" → Next → Done. DSM builds the image and starts it.
+3. Container Manager → Container → `shipshape` → Log shows the setup token.
+
+DSM projects keep their compose files in the project folder. Shipshape reads them through a
+helper container that sees the same host paths, so you don't need to mount `/volume1`
+into Shipshape.
+
+### QNAP QTS / QuTS hero (Container Station 3)
+
+1. Copy this folder to `/share/Container/shipshape`.
+2. Container Station → **Applications** → **Create** → paste `docker-compose.yml`. If you
+   paste it instead of using the folder, replace `build: .` with a published `image:`, or
+   build first over SSH: `cd /share/Container/shipshape && docker compose build`.
+3. On older Container Station versions the socket is `/var/run/system-docker.sock`. Mount it
+   as `/var/run/system-docker.sock:/var/run/docker.sock`.
+
+Applications that Container Station creates are compose projects in
+`/share/Container/container-station-data/application/<name>`, and Shipshape picks them up
+the same way.
+
+## Distributed mode: one portal, many hosts
+
+```
+ NAS 1 (agent) ──┐
+ NAS 2 (agent) ──┼── HTTPS long-poll ──▶  central server (portal)  ◀── you
+ VM    (agent) ──┘   outbound only          + its own Docker host
+```
+
+1. Start the server on one machine: `cd examples/server && docker compose up -d --build`.
+   Port 8080 serves the portal and port 8443 serves the agent endpoint (self-signed certificate).
+2. In the portal go to **Hosts → Add host**. It shows the token, the server certificate
+   fingerprint and a ready-made compose file.
+3. Start the agent on each host with that compose file (`examples/agent` is a template).
+
+Agents keep running their own schedule when the server is unreachable. They connect
+outbound only (no open ports), pin the server certificate by SHA-256 fingerprint, and only
+accept a fixed set of job types (check, scan, update, self-update). Each agent has its own token,
+which you can rotate or revoke in the portal. With `AGENT_READONLY=true` a host only reports
+and refuses every change.
+
+## How updates work
+
+**Compose projects.** Shipshape runs the real `docker compose` with the project's own files,
+env files and project name (taken from the container labels):
+`pull` → `up -d --no-deps <services>`. Then it waits until each container is running and
+healthy (or stable for 15 s without a health check). If the files are not visible inside
+Shipshape, it runs compose in a helper container (same image) with exactly those host paths
+mounted. If they don't exist on the host at all (for example a stack deployed from a UI that kept
+no files), the portal says so and updates fall back to recreating containers one by one.
+Services with `build:` are rebuilt with `--pull` on request.
+
+**Standalone containers.** Shipshape recreates them with the same configuration: env (minus
+values that came from the old image), mounts including anonymous volumes, networks with
+aliases and static IPs, ports, labels, restart policy, resources, and containers sharing its
+network namespace. The old container is kept as `<name>-shipshape-old-<time>` until the new
+one is healthy. If the new one fails, the old one is renamed back and started.
+
+**Rollback** for compose re-tags the previous image and runs `up -d --no-deps --pull never`.
+
+**Self-update.** Shipshape pulls its new image and then starts a detached helper container
+that recreates Shipshape. For compose that's `docker compose up -d --no-deps shipshape`; with
+`build:` it rebuilds with fresh base images. After the restart, the new instance confirms the
+result in the job log. When you build the image locally (the default `build: .`), self-update
+refreshes the base image and OS packages. New Shipshape code arrives with `git pull` plus
+self-update.
+
+## Configuration
+
+Almost everything is set in the portal (**Settings**): schedule (interval, daily at a time on
+chosen weekdays, or manual), maintenance window, cooldown, rollback, image pruning, scanner
+options, registries, notifications, and the self-update policy. Environment variables:
+
+| Variable | Default | |
+|---|---|---|
+| `MODE` | `standalone` | `standalone`, `server` or `agent` |
+| `TZ` | UTC | time zone for schedules and maintenance windows |
+| `PORT` / `TLS_PORT` | 8080 / 8443 | HTTP portal / HTTPS (server mode) |
+| `TLS_MODE` | `auto` | `auto` (self-signed in server mode), `off`, `selfsigned`, `custom` (+ `TLS_CERT`, `TLS_KEY`) |
+| `HOST_NAME` | container hostname | name of this host in the portal |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | admin / – | create the first account without the setup token |
+| `AUTH` | `on` | `off` only behind an authenticating reverse proxy |
+| `SECRET_KEY` | generated into `/data/.secret_key` | encrypts stored SMTP, Telegram and registry secrets |
+| `TRUST_PROXY` | `false` | honour `X-Forwarded-*` from a reverse proxy |
+| `COOKIE_SECURE` | `auto` | force secure cookies (`true`) behind an HTTPS proxy |
+| `LOCAL_NODE` | `auto` | server mode: also manage the server's own Docker host |
+| `SERVER_URL`, `AGENT_TOKEN`, `SERVER_FINGERPRINT` | – | agent mode |
+| `AGENT_READONLY` | `false` | report only, never change containers on this host |
+| `METRICS_TOKEN` | – | enables `/metrics` (Prometheus text format, bearer token) |
+| `DOCKER_HOST` | socket | e.g. `tcp://socket-proxy:2375` |
+| `DEMO` | `false` | synthetic data, touches no Docker host: try the portal on any machine |
+| `LOG_LEVEL` | `INFO` | |
+
+### Labels on your containers
+
+| Label | Values | |
+|---|---|---|
+| `shipshape.policy` | `auto`, `notify`, `ignore` | update policy (a portal override wins) |
+| `shipshape.scan` | `false` | don't scan this container's image |
+| `shipshape.self` | `true` | marks Shipshape's own container (already set in the compose files) |
+
+Precedence: portal setting for the container → label → portal setting for the compose project
+→ global default (`notify`).
+
+## Security
+
+- **The Docker socket is root on the host.** Anyone who controls Shipshape controls the host,
+  so treat the portal like an SSH login: keep it on your LAN or behind a VPN or an
+  authenticating reverse proxy with TLS. Shipshape runs as root in its container for the same
+  reason, because the socket's group id differs between Linux, DSM and QTS.
+- The portal has a password (scrypt), server-side sessions (HttpOnly, SameSite=Strict),
+  CSRF protection, login throttling, a strict Content-Security-Policy and no inline scripts.
+  Notification and registry secrets are encrypted at rest and never sent back to the browser.
+- Use `AGENT_READONLY=true` on hosts where you want visibility without remote changes.
+- `DOCKER_HOST=tcp://…` works with a socket proxy, but it gains less than it seems. Updates need
+  to create containers with arbitrary mounts, and that is root-equivalent anyway. A proxy is
+  useful mostly with `AGENT_READONLY=true`, where read-only API access (containers, images
+  including image export for Trivy, networks, info) is enough.
+- Scanner versions are pinned in the `Dockerfile` (`TRIVY_VERSION`). Trivy 0.69.4 was a
+  compromised release, so bump the version deliberately and never use `latest`.
+
+## Try it without Docker
+
+```sh
+pip install -r requirements.txt
+MODE=server DEMO=true DATA_DIR=./.demo-data ADMIN_PASSWORD=demo-password-123 python -m app
+```
+
+Open `http://localhost:8080` and log in as `admin` / `demo-password-123`. Two demo hosts
+(Synology, QNAP) with realistic findings are included, and their updates are simulated.
+
+## Development
+
+```sh
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
+Layout: `app/node` (Docker access, scanning, updates; runs on every host), `app/hub` (state,
+API, notifications, portal backend), `app/agent` (agent transport), `app/web` (portal, no
+build step).

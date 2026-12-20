@@ -1,0 +1,47 @@
+# Shipshape - standalone (one Docker host / NAS, portal included)
+#
+#   docker compose up -d --build
+#   docker compose logs shipshape      # shows the one-time setup token on first start
+#   open http://<host>:8080
+#
+# Synology (Container Manager > Project > Create) and QNAP (Container Station >
+# Applications > Create) accept this file unchanged.  Put it in its own folder, e.g.
+#   Synology: /volume1/docker/shipshape      QNAP: /share/Container/shipshape
+# For a central portal over several hosts see examples/server and examples/agent.
+
+name: shipshape
+
+services:
+  shipshape:
+    build: .
+    image: shipshape:latest           # or a published image, e.g. ghcr.io/<you>/shipshape:1
+    container_name: shipshape
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      TZ: ${TZ:-UTC}                   # daily schedules and maintenance windows use this zone
+      # HOST_NAME: my-nas              # name shown in the portal (default: container hostname)
+      # ADMIN_PASSWORD: ...            # skip the setup token; remove after the first start
+      # SECRET_KEY: ...                # encrypts SMTP/Telegram/registry secrets; default: generated into /data
+      # AGENT_READONLY: "true"         # report only, never update anything on this host
+      # METRICS_TOKEN: ...             # enables /metrics (Prometheus) with this bearer token
+    ports:
+      - "8080:8080"
+    volumes:
+      # The Docker socket: Shipshape needs it to inspect, pull and recreate containers.
+      # QNAP Container Station: if /var/run/docker.sock is missing, use
+      #   /var/run/system-docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock
+      - shipshape-data:/data
+    labels:
+      shipshape.self: "true"           # lets Shipshape find its own container for self-updates
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  shipshape-data:
