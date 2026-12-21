@@ -38,6 +38,12 @@ What it does:
   auto-update won't try it again.
 - **Notifies** about new findings only (no repeats) by e-mail (SMTP), Telegram, or
   webhook (generic JSON, Discord, Slack, ntfy, Gotify).
+- **Summarizes** everything as plain text (Markdown) to paste into an AI assistant, a ticket or a
+  chat: **Summary** in the top bar for all hosts, or in an environment's details for just that one.
+  It lists the issues by priority, with CVEs and CVSS scores, fixed versions, end-of-life software
+  and configuration findings. Optionally it starts with instructions for the assistant. Also
+  available as `GET /api/summary` (`?host=`, `&env=`, `&min_severity=`, `&prompt=true`,
+  `&download=true`).
 - **Updates itself** from the portal (manual or automatic). It does this through a short-lived
   helper container, so it never cuts itself off mid-update.
 - **Scales out**: run it standalone, or as a central server with an agent on each Docker host / NAS.
@@ -214,6 +220,10 @@ Precedence: portal setting for the container → label → portal setting for th
 - The portal has a password (scrypt), server-side sessions (HttpOnly, SameSite=Strict),
   CSRF protection, login throttling, a strict Content-Security-Policy and no inline scripts.
   Notification and registry secrets are encrypted at rest and never sent back to the browser.
+- The text summary is meant to leave the portal, so it holds only names, versions, CVEs and
+  findings: no labels (they can hold password hashes), environment values, compose file
+  contents, settings or tokens. It still reveals your host names, paths and what you run, so
+  only paste it where you would share that.
 - Use `AGENT_READONLY=true` on hosts where you want visibility without remote changes.
 - `DOCKER_HOST=tcp://…` works with a socket proxy, but it gains less than it seems. Updates need
   to create containers with arbitrary mounts, and that is root-equivalent anyway. A proxy is

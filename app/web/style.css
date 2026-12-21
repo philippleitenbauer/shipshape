@@ -259,3 +259,6 @@ pre.log { max-height: 62vh; white-space: pre-wrap; word-break: break-word; }
 .mw-340 { max-width: 340px; } .mw-360 { max-width: 360px; } .mw-380 { max-width: 380px; }
 .f-160 { flex: 1 1 160px; } .f-180 { flex: 1 1 180px; } .f-220 { flex: 1 1 220px; }
 .check.panel.pad-tight { padding: 10px 12px; }
+.summary-text { min-height: 320px; max-height: 60vh; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.self-end { align-self: flex-end; padding-bottom: 6px; }
+.offscreen { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; }

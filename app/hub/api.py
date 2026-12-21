@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 import zlib
 from typing import Any
 
@@ -19,6 +20,7 @@ from ..core.util import jload, now
 from ..node.engine import JOB_TYPES
 from .auth import Auth, password_problem
 from .hub import Hub
+from . import summary
 from .views import Views
 
 log = logging.getLogger("shipshape.api")
@@ -274,6 +276,24 @@ def create_app(cfg: Config, hub: Hub, auth: Auth, tls_info: dict | None = None) 
     async def all_vulns(request: Request, host: str | None = None):
         require_user(request)
         return {"vulns": await asyncio.to_thread(views.all_vulns, host)}
+
+    @app.get("/api/summary")
+    async def text_summary(request: Request, host: str | None = None, env: str | None = None,
+                           min_severity: str = "HIGH", max_cves: int = summary.DEFAULT_MAX_CVES,
+                           max_chars: int = summary.DEFAULT_MAX_CHARS, prompt: bool = False, download: bool = False):
+        """Markdown report for pasting into an AI assistant, a ticket or a chat."""
+        require_user(request)
+        if env and not host:
+            raise HTTPException(400, "env needs host")
+        data = await asyncio.to_thread(summary.collect, views, host or None, env or None)
+        if (host and not data["hosts"]) or (env and not data["environments"]):
+            raise HTTPException(404, "host or environment not found")
+        text = summary.render(data, min_severity, max_cves, max_chars, prompt)
+        if download:
+            name = "shipshape-report-" + time.strftime("%Y%m%d-%H%M", time.gmtime()) + ".md"
+            return Response(text, media_type="text/markdown; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+        return JSONResponse({"text": text, "chars": len(text)}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/ignores")
     async def ignores(request: Request):

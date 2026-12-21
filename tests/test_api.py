@@ -202,3 +202,64 @@ def test_end_of_life_software_in_views_and_notifications(env):
     sent.clear()
     hub.notifier.on_report(env["local"], report, report)       # same state -> no repeat
     assert not [m for m in sent if m.event == "eol"]
+
+
+def _wait_scanned(env):
+    for _ in range(100):
+        envs = env["client"].get("/api/environments").json()["environments"]
+        if envs and all(c["scan"].get("scanned_at") for e in envs for c in e["containers"]):
+            return envs
+        time.sleep(0.1)
+    return envs
+
+
+def test_text_summary(env):
+    c = env["client"]
+    envs = _wait_scanned(env)
+    assert env["anon"].get("/api/summary").status_code == 401
+    r = c.get("/api/summary", params={"prompt": "true"})
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    text = r.json()["text"]
+    assert text.startswith("You are helping me maintain self-hosted Docker hosts")
+    assert "# Shipshape report" in text and "scope: all hosts" in text
+    assert "Node.js 20" in text and "end-of-life" in text           # demo immich-server runs Node 20
+    assert "CVSS" in text and "## Legend" in text
+    # nothing from labels or compose file contents leaves the portal
+    for e in envs:
+        for ct in e["containers"]:
+            for k, v in (ct.get("labels") or {}).items():
+                if len(str(v)) > 12 and not str(v).startswith(("/", "com.docker")):
+                    assert str(v) not in text, k
+    assert "services:" not in text
+    # no prompt unless asked for
+    assert c.get("/api/summary").json()["text"].startswith("# Shipshape report")
+
+
+def test_text_summary_scope_ignores_and_limits(env):
+    c, hub = env["client"], env["hub"]
+    envs = _wait_scanned(env)
+    target = next(e for e in envs if e["vulns"]["counts"]["CRITICAL"] or e["vulns"]["counts"]["HIGH"])
+    one = c.get("/api/summary", params={"host": target["host_id"], "env": target["id"]}).json()["text"]
+    assert f"environment {target['name']} on host" in one
+    others = [e["name"] for e in envs if e["id"] != target["id"]]
+    assert not any(f"### {n} ·" in one for n in others)
+    assert c.get("/api/summary", params={"env": target["id"]}).status_code == 400
+    assert c.get("/api/summary", params={"host": target["host_id"], "env": "nope"}).status_code == 404
+
+    # an accepted risk disappears from the CVE lists and is counted as left out
+    cve = next(l.split(" · ")[0].strip("- ").strip() for l in one.splitlines() if l.startswith("    - CVE-"))
+    hub.add_ignore(cve, "*", "test", None, "admin")
+    try:
+        after = c.get("/api/summary", params={"host": target["host_id"], "env": target["id"]}).json()["text"]
+        assert f"- {cve} ·" not in after and "marked as accepted risk are left out" in after
+    finally:
+        for ig in hub.ignores():
+            if ig["vuln_id"] == cve:
+                hub.delete_ignore(ig["id"])
+
+    small = c.get("/api/summary", params={"max_chars": 2500, "min_severity": "LOW"}).json()["text"]
+    assert len(small) <= 2500 + 400 and "left out to keep this text short" in small
+    dl = c.get("/api/summary", params={"download": "true"})
+    assert dl.headers["content-type"].startswith("text/markdown")
+    assert dl.headers["content-disposition"].startswith('attachment; filename="shipshape-report-')
+

@@ -28,6 +28,7 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
     scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
@@ -167,6 +168,7 @@
           <div class="title" id="page-title"></div>
           <div class="right row">
             <div class="job-indicator" id="job-indicator"></div>
+            <button data-action="summary" title="Text summary of all issues, to paste into an AI assistant, a ticket or a chat">${icon("file")}<span class="hide-sm">Summary</span></button>
             <button class="primary" data-action="check-all" title="Check all hosts for updates and vulnerabilities now">${icon("refresh")}<span class="hide-sm">Check now</span></button>
           </div>
         </header>
@@ -450,6 +452,7 @@
         ${e ? html`<div class="row wrap">
           ${e.update_count ? html`<button class="primary" data-action="${e.is_self ? "self-update" : "update-env"}" data-host="${e.host_id}" data-env="${e.id}" ${e.host_online ? "" : raw("disabled")}>${icon("download")}Update…</button>` : ""}
           ${e.kind === "compose" && e.compose && Object.values(e.compose.services || {}).some((s) => s.build) ? html`<button data-action="rebuild-env" data-host="${e.host_id}" data-env="${e.id}" title="Rebuild locally built images with fresh base images">Rebuild</button>` : ""}
+          <button data-action="summary" data-host="${e.host_id}" data-env="${e.id}" title="Text summary of this environment, to paste into an AI assistant, a ticket or a chat">${icon("file")}Summary</button>
           <button data-action="refresh-host" data-host="${e.host_id}" title="Re-check registries and compose files">${icon("refresh")}</button>
         </div>` : ""}
         <button class="ghost icon" data-action="close-overlay" aria-label="Close">${icon("x")}</button>
@@ -846,7 +849,7 @@
   }
   function closeOverlay() {
     if (S.jobModal && S.jobModal.timer) clearInterval(S.jobModal.timer);
-    S.jobModal = null; S.drawer = null;
+    S.jobModal = null; S.drawer = null; S.summary = null;
     setHTML($("#overlay-root"), "");
   }
   function confirmModal(title, body, okLabel, danger = false) {
@@ -943,6 +946,60 @@
     if (!name) { closeOverlay(); return; }
     try { const r = await POST("/api/hosts", { name }); showTokenModal(`Connect ${name}`, r); loadPage(); } catch (e) { fail(e); }
   }
+  // =================================================================== text summary
+  const SUMMARY_SEV = [["HIGH", "Critical and high"], ["CRITICAL", "Critical only"], ["MEDIUM", "Medium and up"], ["LOW", "All severities"]];
+  function summaryFlow(hostId, envId) {
+    S.drawer = null; // the modal replaces the drawer; stop it from re-rendering on top
+    S.summary = { host: hostId || "", env: envId || "", min_severity: "HIGH", prompt: true, text: "", loading: true, error: null };
+    const m = S.summary;
+    const e = envId ? findEnv(hostId, envId) : null;
+    const hosts = Object.values(S.hostsMap || {});
+    const scope = envId
+      ? html`<span class="tag">${e ? `${e.name} · ${e.host_name}` : envId}</span>`
+      : hosts.length > 1
+        ? html`<label class="field"><span>Scope</span><select data-change="summary-opt" data-key="host"><option value="">All hosts</option>${hosts.map((h) => html`<option value="${h.id}">${h.name}</option>`)}</select></label>`
+        : "";
+    openModal(html`<div class="modal-h"><h2>Summary${envId ? "" : " of all issues"}</h2>${envId ? scope : ""}</div><div class="modal-b">
+      <p class="small muted">Plain text (Markdown) to paste into an AI assistant, a ticket or a chat. It holds host, container and image names, versions, CVEs, end-of-life software and configuration findings - no labels, environment values, compose file contents or secrets.</p>
+      <div class="row wrap mb">
+        ${envId ? "" : scope}
+        <label class="field"><span>CVEs to list</span><select data-change="summary-opt" data-key="min_severity">${SUMMARY_SEV.map(([v, l]) => html`<option value="${v}" ${m.min_severity === v ? raw("selected") : ""}>${l}</option>`)}</select></label>
+        <label class="check self-end"><input type="checkbox" data-change="summary-opt" data-key="prompt" ${m.prompt ? raw("checked") : ""}> Start with instructions for an AI assistant</label>
+      </div>
+      <textarea id="summary-text" class="summary-text" readonly rows="18" spellcheck="false" aria-label="Summary text"></textarea>
+      <div class="small muted mt" id="summary-meta"></div>
+    </div><div class="modal-f"><button data-action="close-overlay">Close</button><button data-action="summary-download">${icon("download")}Download .md</button><button class="primary" data-action="summary-copy">${icon("copy")}Copy</button></div>`, "wide");
+    loadSummary();
+  }
+  const summaryQuery = (m, extra = {}) => qs({ host: m.host, env: m.env, min_severity: m.min_severity, prompt: m.prompt ? "true" : "", ...extra });
+  async function loadSummary() {
+    const m = S.summary;
+    if (!m) return;
+    const ta = $("#summary-text"), meta = $("#summary-meta");
+    if (ta) ta.value = "Loading…";
+    try {
+      const r = await GET(`/api/summary?${summaryQuery(m)}`);
+      if (S.summary !== m) return;
+      m.text = r.text; m.error = null;
+    } catch (e) { m.text = ""; m.error = e.message; }
+    if (!$("#summary-text")) return;
+    $("#summary-text").value = m.error ? `Could not build the summary: ${m.error}` : m.text;
+    if (meta) meta.textContent = m.error ? "" : `${m.text.length.toLocaleString()} characters, about ${Math.ceil(m.text.length / 4).toLocaleString()} tokens`;
+  }
+  async function copyText(text, fallbackEl) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* fall through */ }
+    // plain HTTP (the usual NAS setup) has no clipboard API: copy from a selected textarea instead
+    let ta = fallbackEl && fallbackEl.tagName === "TEXTAREA" ? fallbackEl : null, tmp = null;
+    if (!ta) { tmp = ta = document.createElement("textarea"); ta.value = text; ta.className = "offscreen"; document.body.appendChild(ta); }
+    ta.focus(); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    if (tmp) tmp.remove();
+    return ok;
+  }
+
   function showTokenModal(title, r) {
     openModal(html`<div class="modal-h"><h2>${title}</h2></div><div class="modal-b">
       <div class="callout warn mb small">The token is shown only once. Store it like a password.</div>
@@ -1016,7 +1073,10 @@
     "test-notify": async (el) => { el.disabled = true; try { await POST("/api/settings/test", { channel: el.dataset.channel }); toast(`Test message sent via ${el.dataset.channel}`, "ok"); } catch (e) { fail(e); } finally { el.disabled = false; } },
     "add-registry": () => { const box = $("#reg-rows"); const i = $$("[data-reg-row]").length; box.insertAdjacentHTML("beforeend", rnd(regRow({}, i))); const empty = $("#reg-empty"); if (empty) empty.remove(); },
     "remove-registry": (el) => el.closest("[data-reg-row]").remove(),
-    copy: async (el) => { const t = $(`#${el.dataset.target}`).textContent; try { await navigator.clipboard.writeText(t); toast("Copied", "ok"); } catch (e) { toast("Copy failed - select the text manually", "err"); } },
+    copy: async (el) => { const t = $(`#${el.dataset.target}`).textContent; (await copyText(t)) ? toast("Copied", "ok") : toast("Copy failed - select the text manually", "err"); },
+    summary: (el) => summaryFlow(el.dataset.host, el.dataset.env),
+    "summary-copy": async () => { const m = S.summary; if (!m || !m.text) return; (await copyText(m.text, $("#summary-text"))) ? toast("Summary copied", "ok") : toast("Copy failed - select the text and press Ctrl+C", "err"); },
+    "summary-download": () => { const m = S.summary; if (m) window.location.href = `/api/summary?${summaryQuery(m, { download: "true" })}`; },
   };
 
   document.addEventListener("click", (ev) => {
@@ -1033,6 +1093,7 @@
       try { await PUT("/api/policy", { host: el.dataset.host, target: el.dataset.target, policy: el.value || null }); toast(`Policy for ${el.dataset.target.split(":")[1]}: ${el.value || "inherit"}`, "ok"); } catch (e) { fail(e); }
     },
     "drawer-image": async (el) => { S.drawer.image = el.value; renderDrawer(); },
+    "summary-opt": (el) => { const m = S.summary; if (!m) return; m[el.dataset.key] = el.type === "checkbox" ? el.checked : el.value; loadSummary(); },
     "vuln-flag": (el) => { S.vulnFilter[el.dataset.flag] = el.checked; PAGES.vulnerabilities.render(); },
     "job-filter": (el) => { S.jobFilter[el.dataset.key] = el.value; PAGES.activity.render(); },
   };

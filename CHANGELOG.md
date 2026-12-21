@@ -2,6 +2,29 @@
 
 The release workflow publishes the section of the tagged version as the GitHub release notes.
 
+## 1.1.0
+
+Adds a text summary of all issues, to paste into an AI assistant, a ticket or a chat.
+
+```sh
+docker pull ghcr.io/philippleitenbauer/shipshape:1.1.0
+```
+
+- **Summary** button in the top bar (all hosts, or one host) and in an environment's details (just
+  that environment). It opens the report as Markdown, with **Copy** and **Download .md**.
+- The report lists environments by priority, with the reasons, update status and newer tags, base
+  OS, end-of-life software with the recommended upgrade, configuration findings with their fix, and
+  the most important CVEs per image (KEV first, then CVSS; installed and fixed version, EPSS).
+  Accepted risks are left out, gaps (offline hosts, unscanned images) are stated, and long reports
+  are cut by priority to stay within about 60,000 characters.
+- Optional opening instructions ask the assistant to rank the issues, propose concrete fixes and
+  call out upgrades that need migration steps.
+- `GET /api/summary` with `host`, `env`, `min_severity`, `max_cves`, `max_chars`, `prompt` and
+  `download` for scripts (session cookie required).
+- The report leaves out labels, environment values, compose file contents, settings and tokens.
+- Copy buttons now also work when the portal is opened over plain HTTP, where browsers offer no
+  clipboard API.
+
 ## 1.0.1
 
 Adds the MIT license.
