@@ -16,6 +16,7 @@ docker pull ghcr.io/philippleitenbauer/shipshape:1.1.2
   and BuildKit versions. The CLI still works with hosts down to Docker 19.03 (API 1.40), which
   covers current Synology DSM and QNAP Container Station.
 - Trivy 0.77.0 (was 0.73.0), with fixed oras-go and golang.org/x libraries.
+- cryptography 51.0.1 and starlette 1.3.1 (were 48.0.0 and 1.1.0), fixing 4 high CVEs.
 - CI now scans every image with its own Trivy before pushing it. A critical CVE that has a fix
   stops the run, so no image and no release go out. Pull requests (Dependabot's too) get the same
   scan; the weekly rebuild only warns, so OS patches still ship.
