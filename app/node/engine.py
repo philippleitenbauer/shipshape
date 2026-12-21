@@ -25,7 +25,7 @@ from ..core.defaults import deep_merge, node_config_defaults
 from ..core.policy import effective_policy, in_window, next_run, scan_enabled
 from ..core.refs import find_newer_tag, parse, parse_version_tag, repo_digests_for
 from ..core.util import jdump, jload, new_id, now, short_digest, stable_hash
-from ..core.vulns import summarize, worse
+from ..core.vulns import SUMMARY_VERSION, summarize, worse
 from .audit import audit_container
 from ..core.eol import detect_software
 from .compose import ComposeRunner, project_from_containers
@@ -421,7 +421,8 @@ class Node:
                 newer = jload(row.get("newer"), None)
                 tags_at = row.get("tags_checked_at")
                 if newer_enabled and p.tag and parse_version_tag(p.tag) and data.get("status") not in ("error", "local"):
-                    if not tags_at or now() - tags_at > 12 * 3600:
+                    # results stored before 1.1.1 lack "line": re-check them now instead of in 12 h
+                    if not tags_at or now() - tags_at > 12 * 3600 or (newer is not None and "line" not in newer):
                         try:
                             newer = find_newer_tag(p.tag, reg.list_tags(p))
                             tags_at = now()
@@ -555,8 +556,9 @@ class Node:
             return None
         key = f"{p.name}@{digest}"
         row = self.db.one("SELECT * FROM n_candidates WHERE key=?", (key,))
-        if row and row.get("summary"):
-            return jload(row["summary"])
+        cached = jload(row["summary"]) if row and row.get("summary") else None
+        if cached and cached.get("v") == SUMMARY_VERSION:
+            return cached
         if not self.scanner.available():
             return None
         err = self.scanner.update_db(java=cfg["scanner"].get("java_db", True), db_repository=cfg["scanner"].get("db_repository", ""))
@@ -641,7 +643,10 @@ class Node:
         if not p or not u.get("remote_digest"):
             return None
         row = self.db.one("SELECT summary FROM n_candidates WHERE key=?", (f"{p.name}@{u['remote_digest']}",))
-        return jload(row["summary"]) if row and row.get("summary") else None
+        s = jload(row["summary"]) if row and row.get("summary") else None
+        # counted per package before 1.1.1: comparing it with a per-CVE count could block an update
+        # that is not worse; treat it as not scanned so the next check scans the new image again
+        return s if s and s.get("v") == SUMMARY_VERSION else None
 
     def _image_summary(self, image_id: str) -> dict | None:
         row = self.db.one("SELECT vulns FROM n_images WHERE image_id=? AND status='ok'", (image_id,))

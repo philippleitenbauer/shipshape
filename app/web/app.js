@@ -338,7 +338,9 @@
     const running = e.containers.filter((c) => c.state === "running").length;
     const updates = e.containers.filter((c) => c.update.actionable);
     const errors = e.containers.filter((c) => c.update.status === "error").length;
+    const frozen = e.containers.filter((c) => c.update.frozen).length;
     const newer = e.containers.find((c) => c.update.newer);
+    const newerTag = newer ? (newer.update.line || newer.update.newer).tag : "";
     const target = e.kind === "compose" ? `project:${e.name}` : `container:${e.name}`;
     const multi = S.hostsCount > 1;
     return html`<div class="env prio-${e.priority} ${open ? "open" : ""}" data-uid="${e.uid}">
@@ -348,8 +350,8 @@
           <div class="env-meta"><span class="tag">${e.kind === "compose" ? "compose" : "container"}</span>${multi ? html`<span>${e.host_name}</span>` : ""}${!e.host_online ? html`<span class="badge crit">host offline</span>` : ""}
           ${e.compose && !e.compose.reachable && e.compose.mode !== undefined ? html`<span class="badge outline" title="${e.compose.error || ""}">files not reachable</span>` : ""}</div></div>
         <div class="hide-md small"><b>${running}</b><span class="faint">/${e.containers.length} up</span></div>
-        <div class="hide-md">${updates.length ? html`<span class="badge accent">${plural(updates.length, "update")}</span>` : errors ? html`<span class="badge crit">check failed</span>` : html`<span class="badge ok">up to date</span>`}
-          ${newer ? html`<div class="small faint" title="A newer version tag exists - change the tag in your compose file to move to it">newer tag: ${newer.update.newer.tag}</div>` : ""}</div>
+        <div class="hide-md">${updates.length ? html`<span class="badge accent">${plural(updates.length, "update")}</span>` : errors ? html`<span class="badge crit">check failed</span>` : frozen ? html`<span class="badge high" title="A container uses a fixed version tag that no longer gets new images - change the tag in the compose file">${frozen === 1 ? "old tag" : `${frozen} old tags`}</span>` : html`<span class="badge ok">up to date</span>`}
+          ${newer ? html`<div class="small faint" title="A newer version tag exists - change the tag in your compose file to move to it">newer tag: ${newerTag}</div>` : ""}</div>
         <div class="hide-md row">${chips(e.vulns.counts)} ${cvss(e.vulns.max_cvss, "highest CVSS")} ${e.vulns.kev ? html`<span class="badge crit" title="known exploited (CISA KEV)">KEV ${e.vulns.kev}</span>` : ""}</div>
         <div class="hide-md">${prio(e.priority)}</div>
         <div class="hide-md" data-stop="1">${policySelect(e.host_id, target, e.policy_override, envEffectivePolicy(e))}</div>
@@ -364,12 +366,14 @@
 
   function updateCell(c) {
     const u = c.update;
-    const bits = [updBadge(u)];
+    const bits = [u.frozen ? html`<span class="badge high" title="No new image was pushed to this tag, but newer tags exist. A fixed version tag is usually never rebuilt.">Tag not rebuilt</span>` : updBadge(u)];
     if (u.status === "update_available" && u.remote_digest) bits.push(html`<div class="small faint mono" title="new digest">→ ${sd(u.remote_digest)}</div>`);
     if (u.cooldown_remaining) bits.push(html`<div class="small faint" title="Auto-update waits until a new image has been public for the configured cooldown">auto in ${fmtDur(u.cooldown_remaining)}</div>`);
     if (u.blocked) bits.push(html`<div class="small c-high" title="An earlier update to this digest failed and was rolled back; auto-update skips it">blocked after rollback</div>`);
     if (u.candidate) bits.push(html`<div class="small" title="Scan of the new image in the registry">new image: <span class="c-ok">fixes ${u.candidate.fixed ?? "?"}</span>${u.candidate.introduced ? html`, <span class="c-high">adds ${u.candidate.introduced}</span>` : ""}</div>`);
-    if (u.newer) bits.push(html`<div class="small faint" title="Newer version tag in the registry (${u.newer.kind}); Shipshape never changes tags automatically">tag ${u.newer.tag} <span class="badge outline">${u.newer.kind}</span></div>`);
+    if (u.frozen) bits.push(html`<div class="small c-high" title="${u.frozen.text}">tag ${u.frozen.tag} is behind ${u.frozen.line}${u.frozen.age_days >= 90 ? ` · built ${u.frozen.age_days} days ago` : ""}</div>`);
+    if (u.newer && u.newer.line && !u.frozen) bits.push(html`<div class="small faint" title="Newest tag with the same major version - usually a safe move">tag ${u.newer.line.tag} <span class="badge outline">same line</span></div>`);
+    if (u.newer) bits.push(html`<div class="small faint" title="${u.newer.kind === "major" ? "A new major version - it may need migration steps, read the project's upgrade notes first. " : ""}Shipshape never changes tags automatically">tag ${u.newer.tag} <span class="badge outline">${u.newer.kind}</span></div>`);
     return bits;
   }
 

@@ -137,12 +137,24 @@ def parse_version_tag(tag: str | None) -> tuple[str, tuple[int, ...], str] | Non
     return m.group("prefix"), nums, m.group("suffix") or ""
 
 
+def _bump_kind(new: tuple[int, ...], cur: tuple[int, ...]) -> str:
+    if new[0] != cur[0]:
+        return "major"
+    if len(new) > 1 and new[1] != cur[1]:
+        return "minor"
+    return "patch"
+
+
 def find_newer_tag(current: str | None, tags: list[str]) -> dict | None:
     """Return the highest tag of the same "shape" newer than current.
 
     Same shape = same prefix (v), same suffix (-alpine, -ls12 is excluded since it
     contains digits that change), same number of version components.  Pre-releases are
     skipped unless the current tag is one.
+
+    ``line`` is the newest tag with the same major version when the overall newest is a new
+    major (8.7 -> tag 9.16, line 8.40): moving within the line is usually safe, a new major
+    often is not.  None otherwise.
     """
     cur = parse_version_tag(current)
     if not cur:
@@ -151,6 +163,7 @@ def find_newer_tag(current: str | None, tags: list[str]) -> dict | None:
     cur_pre = bool(_PRERELEASE_RE.search(suffix))
     suffix_shape = re.sub(r"\d+", "#", suffix)
     best: tuple[tuple[int, ...], str] | None = None
+    best_line: tuple[tuple[int, ...], str] | None = None
     for t in tags:
         p = parse_version_tag(t)
         if not p:
@@ -168,13 +181,21 @@ def find_newer_tag(current: str | None, tags: list[str]) -> dict | None:
             continue
         if best is None or nums > best[0]:
             best = (nums, t)
+        if len(cur_nums) > 1 and nums[0] == cur_nums[0] and (best_line is None or nums > best_line[0]):
+            best_line = (nums, t)
     if not best:
         return None
-    nums = best[0]
-    if nums[0] != cur_nums[0]:
-        kind = "major"
-    elif len(nums) > 1 and nums[1] != cur_nums[1]:
-        kind = "minor"
-    else:
-        kind = "patch"
-    return {"tag": best[1], "kind": kind}
+    kind = _bump_kind(best[0], cur_nums)
+    line = None
+    if kind == "major" and best_line:
+        line = {"tag": best_line[1], "kind": _bump_kind(best_line[0], cur_nums)}
+    return {"tag": best[1], "kind": kind, "line": line}
+
+
+def same_line_newer(newer: dict | None) -> dict | None:
+    """The newer tag within the current major version, if any (see find_newer_tag)."""
+    if not newer or not newer.get("tag"):
+        return None
+    if newer.get("kind") in ("minor", "patch"):
+        return {"tag": newer["tag"], "kind": newer["kind"]}
+    return newer.get("line")

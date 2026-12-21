@@ -99,7 +99,8 @@ class DemoNode:
                                           ("db", "mariadb:10.11", 16, 0.0, "up_to_date", False),
                                           ("redis", "redis:7-alpine", 2, 0.0, "up_to_date", False)]),
                 ("compose", "paperless", [("webserver", "ghcr.io/paperless-ngx/paperless-ngx:2.11", 48, 0.04, "up_to_date", True),
-                                          ("broker", "redis:7", 12, 0.0, "update_available", False)]),
+                                          ("broker", "redis:7", 12, 0.0, "update_available", False),
+                                          ("gotenberg", "docker.io/gotenberg/gotenberg:8.7", 70, 0.05, "up_to_date", False)]),
                 ("standalone", "pihole", [(None, "pihole/pihole:2024.07.0", 26, 0.08, "update_available", True)]),
                 ("standalone", "shipshape-agent", [(None, "shipshape:latest", 2, 0.0, "up_to_date", False)]),
             ]
@@ -157,11 +158,15 @@ class DemoNode:
                                "vulns": _vulns(profile + ref, nv, crit), "scanner": "0.73.0"}
                 newer = None
                 if ref.endswith(("v1.119.0",)):
-                    newer = {"tag": "v1.123.0", "kind": "minor"}
+                    newer = {"tag": "v1.123.0", "kind": "minor", "line": None}
                 elif "2024.10.1" in ref:
-                    newer = {"tag": "2026.12.1", "kind": "major"}
+                    newer = {"tag": "2026.12.1", "kind": "major", "line": {"tag": "2024.12.5", "kind": "minor"}}
                 elif "29-apache" in ref:
-                    newer = {"tag": "31-apache", "kind": "major"}
+                    newer = {"tag": "31-apache", "kind": "major", "line": None}
+                elif ref.endswith("gotenberg:8.7"):
+                    # a fixed version tag that is never rebuilt, while Gotenberg 9 is a breaking major
+                    newer = {"tag": "9.16", "kind": "major", "line": {"tag": "8.40", "kind": "minor"}}
+                    c["image_created"] = now() - 920 * 86400
                 updates[ref] = {"ref": ref, "status": ustat, "checked_at": now() - 1800,
                                 "local_digests": ["sha256:" + hashlib.sha256(ref.encode()).hexdigest()],
                                 "remote_digest": c["remote_digest"] or "sha256:" + hashlib.sha256(ref.encode()).hexdigest(),

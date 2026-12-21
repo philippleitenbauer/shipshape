@@ -297,7 +297,8 @@ class Notifier:
                     upd_keys[f"u|{host_id}|{c['image_ref']}|{c['remote_digest']}"] = (c, updates.get(c["image_ref"]) or {})
                 newer = (updates.get(c["image_ref"]) or {}).get("newer")
                 if newer and newer.get("tag"):
-                    tag_keys[f"t|{host_id}|{c['image_ref']}|{newer['tag']}"] = (c, newer)
+                    line = (newer.get("line") or {}).get("tag") or ""
+                    tag_keys[f"t|{host_id}|{c['image_ref']}|{newer['tag']}|{line}"] = (c, newer)
 
         new_v = self._new_keys(list(vuln_keys))
         new_u = self._new_keys(list(upd_keys))
@@ -353,8 +354,7 @@ class Notifier:
                     lines.append(f"{c['image_ref']} -> {short_digest(c['remote_digest'])} (used by {', '.join(users[:4])})")
                 m.section("New image digests", lines[:30])
             if new_t and ev.get("newer_tags"):
-                m.section("Newer version tags", [f"{tag_keys[k][0]['image_ref']} -> {tag_keys[k][1]['tag']} ({tag_keys[k][1]['kind']})"
-                                                for k in new_t][:30])
+                m.section("Newer version tags", [_newer_text(tag_keys[k][0]["image_ref"], tag_keys[k][1]) for k in new_t][:30])
             if m.sections:
                 self.emit(m)
 
@@ -426,3 +426,10 @@ def _split(text: str, limit: int) -> list[str]:
     if cur:
         parts.append(cur)
     return parts
+
+
+def _newer_text(ref: str, newer: dict) -> str:
+    line = newer.get("line")
+    if line:
+        return f"{ref} -> {line['tag']} (newest in the same line) or {newer['tag']} (new major: read the upgrade notes first)"
+    return f"{ref} -> {newer['tag']} ({newer['kind']})"

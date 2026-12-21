@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.eol import describe as eol_describe
 from ..core.eol import evaluate as eol_evaluate
 from ..core.policy import effective_policy
-from ..core.refs import parse
+from ..core.refs import parse, same_line_newer
 from ..core.util import now
 from ..core.vulns import (PRIORITY_ORDER, SEV_RANK, container_priority, effective_score, priority_rank, sev_rank,
                           summarize)
@@ -224,6 +224,9 @@ class Views:
             cooldown = remaining if remaining > 0 else None
         exposed = is_exposed(c)
         prio, reasons = container_priority(summary, c.get("audit") or [], exposed, actionable)
+        frozen = self.frozen_tag(c, p, status, u.get("newer"))
+        if frozen:
+            reasons.append(frozen["text"])
         if (img.get("os") or {}).get("eosl"):
             reasons.append(f"base OS {img['os'].get('family')} {img['os'].get('name')} is end-of-life (no more security fixes)")
             if priority_rank(prio) < priority_rank("high"):
@@ -255,6 +258,7 @@ class Views:
                 "local_digests": u.get("local_digests") or [], "checked_at": u.get("checked_at"), "error": u.get("error"),
                 "newer": u.get("newer"), "first_seen": c.get("remote_first_seen"), "cooldown_remaining": cooldown,
                 "blocked": c.get("blocked"), "candidate": candidates.get(c["image_ref"]),
+                "line": same_line_newer(u.get("newer")), "frozen": frozen,
             },
             "software": software,
             "eol": [e for e in software if e["status"] in ("eol", "eol_soon")],
@@ -263,6 +267,22 @@ class Views:
             "_vulns": active,
         })
         return view
+
+    @staticmethod
+    def frozen_tag(c: dict, p, status: str, newer: dict | None) -> dict | None:
+        """A fixed version tag (8.7) is often never rebuilt: "up to date" then only means nothing new
+        was pushed to it.  Say so when a newer tag of the same major version exists."""
+        line = same_line_newer(newer)
+        if status != "up_to_date" or not line or not p or not p.tag:
+            return None
+        created = c.get("image_created")
+        age = int((now() - created) / 86400) if isinstance(created, (int, float)) else None
+        major = p.tag.lstrip("v").split(".")[0]
+        text = f"tag {p.tag} is behind {line['tag']}, the newest {major}.x tag"
+        if age is not None and age >= 90:
+            text += f"; its image was built {age} days ago, so this tag no longer seems to get rebuilds"
+        text += " - change the tag in the compose file (Shipshape never changes tags)"
+        return {"tag": p.tag, "line": line["tag"], "age_days": age, "text": text}
 
     @staticmethod
     def software_status(c: dict, ctx: dict) -> list[dict]:

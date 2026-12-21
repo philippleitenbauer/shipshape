@@ -67,19 +67,78 @@ def _counts(c: dict, keys=("CRITICAL", "HIGH", "MEDIUM", "LOW")) -> str:
     return ", ".join(parts) or "none"
 
 
-def _cve_line(v: dict) -> str:
-    bits = [v["id"], v.get("sev") or "UNKNOWN"]
-    if isinstance(v.get("cvss"), (int, float)):
-        bits.append(f"CVSS {v['cvss']:.1f}" + (f" ({v['src']})" if v.get("src") else ""))
-    if v.get("kev"):
-        bits.append("CISA KEV (known exploited" + (", used in ransomware)" if v.get("kev_ransomware") else ")"))
-    if isinstance(v.get("epss"), (int, float)) and v["epss"] >= 0.01:
-        bits.append(f"EPSS {v['epss'] * 100:.0f}%")
-    pkg = _s(f"{v.get('pkg') or '?'} {v.get('ver') or ''}", 80)
-    bits.append(f"{pkg} → fixed in {_s(v['fix'], 60)}" if v.get("fix") else f"{pkg}, no fix yet")
+OS_TYPES = {"debian", "ubuntu", "alpine", "redhat", "centos", "rocky", "alma", "amazon", "oracle", "photon", "suse",
+            "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "wolfi", "chainguard", "azurelinux",
+            "cbl-mariner", "bottlerocket", "fedora", "minimos", "echo", "os-pkgs"}
+DISTRO_STATUS = {
+    "will_not_fix": "distro: will not fix",
+    "fix_deferred": "distro: fix deferred (rated minor)",
+    "end_of_life": "distro: release no longer supported",
+    "under_investigation": "distro: under investigation",
+}
+GOSU_NOTE = ("gosu only drops privileges when the container starts; its maintainers state that Go CVEs in "
+             "code gosu never calls do not apply - check with govulncheck before acting")
+
+
+def group_vulns(vulns: list[dict]) -> list[dict]:
+    """Trivy reports one finding per package: fold them into one entry per CVE id."""
+    out: dict[str, dict] = {}
+    for v in vulns:
+        e = out.get(v["id"])
+        if e is None:
+            e = out[v["id"]] = {"id": v["id"], "sev": (v.get("sev") or "UNKNOWN").upper(), "cvss": v.get("cvss"),
+                                "src": v.get("src"), "kev": bool(v.get("kev")), "kev_ransomware": bool(v.get("kev_ransomware")),
+                                "epss": v.get("epss"), "title": v.get("title"), "pkgs": []}
+        else:
+            sev = (v.get("sev") or "UNKNOWN").upper()
+            if SEV_RANK.get(sev, 0) > SEV_RANK.get(e["sev"], 0):
+                e["sev"] = sev
+            if isinstance(v.get("cvss"), (int, float)) and v["cvss"] > (e["cvss"] or 0):
+                e["cvss"], e["src"] = v["cvss"], v.get("src")
+            e["kev"] = e["kev"] or bool(v.get("kev"))
+            e["kev_ransomware"] = e["kev_ransomware"] or bool(v.get("kev_ransomware"))
+            if isinstance(v.get("epss"), (int, float)) and v["epss"] > (e["epss"] or 0):
+                e["epss"] = v["epss"]
+        e["pkgs"].append({"pkg": v.get("pkg") or "?", "ver": v.get("ver") or "", "fix": v.get("fix") or "",
+                          "status": v.get("status") or "", "type": (v.get("type") or "").lower(),
+                          "target": v.get("target") or ""})
+    entries = list(out.values())
+    entries.sort(key=lambda e: (-(1 if e["kev"] else 0), -effective_score(e), -SEV_RANK.get(e["sev"], 0), e["id"]))
+    return entries
+
+
+def _cve_line(e: dict) -> str:
+    bits = [e["id"], e["sev"]]
+    if isinstance(e.get("cvss"), (int, float)):
+        bits.append(f"CVSS {e['cvss']:.1f}" + (f" ({e['src']})" if e.get("src") else ""))
+    if e.get("kev"):
+        bits.append("CISA KEV (known exploited" + (", used in ransomware)" if e.get("kev_ransomware") else ")"))
+    if isinstance(e.get("epss"), (int, float)) and e["epss"] >= 0.01:
+        bits.append(f"EPSS {e['epss'] * 100:.0f}%")
+    # packages that share installed and fixed version go together: "libavcodec61, libavformat61 7.1.5 → fixed in 7.1.6"
+    groups: dict[tuple[str, str], list[str]] = {}
+    for p in e["pkgs"]:
+        groups.setdefault((p["ver"], p["fix"]), []).append(p["pkg"])
+    parts = []
+    for (ver, fix), names in list(groups.items())[:4]:
+        names = sorted(dict.fromkeys(names))
+        shown = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+        pkg = _s(f"{shown} {ver}", 160)
+        parts.append(f"{pkg} → fixed in {_s(fix, 60)}" if fix else f"{pkg}, no fix yet")
+    if len(groups) > 4:
+        parts.append(f"{len(groups) - 4} more package version(s)")
+    bits.append("; ".join(parts))
+    statuses = {p["status"] for p in e["pkgs"] if p["type"] in OS_TYPES}
+    if len(statuses) == 1 and next(iter(statuses)) in DISTRO_STATUS:
+        bits.append(DISTRO_STATUS[next(iter(statuses))])
+    places = sorted({p["target"] for p in e["pkgs"] if p["type"] and p["type"] not in OS_TYPES and p["target"]})
+    if places:
+        bits.append("in " + ", ".join(f"`{_s(t, 90)}`" for t in places[:3]) + (" …" if len(places) > 3 else ""))
     line = " · ".join(bits)
-    if v.get("title"):
-        line += f" - {_s(v['title'], 140)}"
+    if e.get("title"):
+        line += f" - {_s(e['title'], 140)}"
+    if any(t.rstrip("/").endswith("/gosu") or t == "gosu" for t in places):
+        line += f" ({GOSU_NOTE})"
     return line
 
 
@@ -110,9 +169,7 @@ def collect(views: "Views", host: str | None = None, env: str | None = None) -> 
                     ignored += 1
                 else:
                     active.append(ev)
-            active.sort(key=lambda v: (-(1 if v.get("kev") else 0), -effective_score(v),
-                                       -SEV_RANK.get((v.get("sev") or "UNKNOWN").upper(), 0), v["id"]))
-            image_vulns[(hid, iid)] = active
+            image_vulns[(hid, iid)] = group_vulns(active)
     return {"view": view, "hosts": hosts, "environments": envs, "image_vulns": image_vulns,
             "ignored": ignored, "scope": {"host": host, "env": env}}
 
@@ -166,7 +223,7 @@ def render(data: dict, min_severity: str = "HIGH", max_cves: int = DEFAULT_MAX_C
         f"- Hosts: {len(hosts)} ({sum(1 for h in hosts if h['online'])} online) · environments: {len(envs)} · "
         f"containers: {len(containers)} ({sum(1 for c in containers if c['state'] == 'running')} running)",
         f"- Image updates available: {upd_n} container(s)",
-        f"- Vulnerabilities across {len(seen_imgs)} image(s): {_counts(sev)}"
+        f"- CVEs across {len(seen_imgs)} image(s), each counted once per image: {_counts(sev)}"
         + (f" · {kev} in the CISA KEV catalog (actively exploited)" if kev else ""),
         f"- End-of-life software: {eol_n} container(s) · reaching end-of-life soon: {soon_n}",
         f"- Configuration findings: {audit_hi} high, {audit_med} medium",
@@ -203,7 +260,9 @@ def render(data: dict, min_severity: str = "HIGH", max_cves: int = DEFAULT_MAX_C
         "CVSS is the base score from NVD where available, else the vendor's or GitHub's. CISA KEV means the "
         "CVE is known to be exploited in the wild. EPSS is the probability of exploitation in the next 30 days. "
         f"CVE lists show {min_severity.lower()} and above (plus every KEV entry), the {max_cves} most important "
-        "per image, KEV first, then by score.",
+        "per image, KEV first, then by score; each CVE appears once with all its affected packages. "
+        "'distro: will not fix' or 'fix deferred' is the Linux distribution's own rating that the issue is minor "
+        "or does not affect its build. 'in <path>' names the binary or library file a non-OS finding is in.",
     ]
 
     # ---------------------------------------------------------------- environments
@@ -257,10 +316,15 @@ def _env_block(e: dict, image_vulns: dict, printed: dict, min_rank: int, max_cve
         lines.append(head)
         u = c["update"]
         upd = UPDATE_TEXT.get(u["status"], u["status"])
+        if u.get("frozen"):
+            fz = u["frozen"]
+            upd = f"no new image for tag {_s(fz['tag'], 40)}"
+            if fz.get("age_days") is not None:
+                upd += f" (image built {fz['age_days']} days ago)"
+            upd += " - a fixed version tag is usually not rebuilt, so this does not mean current"
         if u["status"] == "error" and u.get("error"):
             upd += f": {_s(u['error'], 160)}"
-        if u.get("newer") and u["newer"].get("tag"):
-            upd += f" · newer tag: {_s(u['newer']['tag'], 60)}" + (f" ({u['newer']['kind']})" if u["newer"].get("kind") else "")
+        upd += _newer_text(u.get("newer"))
         cand = u.get("candidate")
         if cand and cand.get("counts"):
             upd += f" · the new image has {_counts(cand['counts'], ('CRITICAL', 'HIGH'))} vulnerabilities"
@@ -307,11 +371,24 @@ def _vuln_lines(c: dict, host_id: str, image_vulns: dict, printed: dict, min_ran
     if key in printed:
         return [first + f" (same image as {printed[key]}, listed there)"]
     printed[key] = _s(c["name"])
-    vulns = [v for v in image_vulns.get(key, [])
-             if v.get("kev") or SEV_RANK.get((v.get("sev") or "UNKNOWN").upper(), 0) >= min_rank]
+    vulns = [e for e in image_vulns.get(key, []) if e["kev"] or SEV_RANK.get(e["sev"], 0) >= min_rank]
     out = [first]
     for v in vulns[:max_cves]:
         out.append(f"    - {_cve_line(v)}")
     if len(vulns) > max_cves:
-        out.append(f"    - … and {len(vulns) - max_cves} more at this severity")
+        out.append(f"    - … and {len(vulns) - max_cves} more CVE(s) at this severity")
     return out
+
+
+def _newer_text(newer: dict | None) -> str:
+    if not newer or not newer.get("tag"):
+        return ""
+    tag = _s(newer["tag"], 60)
+    line = newer.get("line")
+    if line and line.get("tag"):
+        return (f" · newer tags: {_s(line['tag'], 60)} (newest with the same major version, usually a safe move)"
+                f" and {tag} (new major version: read the project's upgrade notes and check what the app supports first)")
+    if newer.get("kind") == "major":
+        return (f" · newer tag: {tag} (new major version: read the project's upgrade notes and check what "
+                "the app supports first)")
+    return f" · newer tag: {tag} ({newer.get('kind') or 'newer'})"

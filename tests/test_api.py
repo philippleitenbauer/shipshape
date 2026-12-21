@@ -263,3 +263,48 @@ def test_text_summary_scope_ignores_and_limits(env):
     assert dl.headers["content-type"].startswith("text/markdown")
     assert dl.headers["content-disposition"].startswith('attachment; filename="shipshape-report-')
 
+
+
+def test_summary_groups_cves_and_marks_distro_status_and_gosu():
+    from app.hub.summary import _cve_line, group_vulns
+    base = {"sev": "CRITICAL", "cvss": 9.8, "src": "nvd", "title": "ffmpeg: heap overflow", "type": "debian",
+            "target": "img (debian 13.8)", "status": "fixed"}
+    vs = [dict(base, id="CVE-2026-135736", pkg=p, ver="7:7.1.5-0+deb13u1", fix="7:7.1.6-0+deb13u1")
+          for p in ("libavcodec61", "libavformat61", "libavutil59", "libswresample5")]
+    vs.append({"id": "CVE-2023-45853", "pkg": "zlib1g", "ver": "1:1.2.13.dfsg-1", "fix": "", "sev": "CRITICAL",
+               "cvss": 9.8, "type": "debian", "target": "img (debian 12.5)", "status": "will_not_fix"})
+    vs.append({"id": "CVE-2025-68121", "pkg": "stdlib", "ver": "v1.24.6", "fix": "1.24.13", "sev": "CRITICAL",
+               "cvss": 10.0, "type": "gobinary", "target": "usr/local/bin/gosu", "status": "fixed"})
+    entries = group_vulns(vs)
+    assert [e["id"] for e in entries] == ["CVE-2025-68121", "CVE-2023-45853", "CVE-2026-135736"]
+    ff = _cve_line(entries[2])
+    assert ff.count("CVE-2026-135736") == 1
+    assert "libavcodec61, libavformat61, libavutil59, libswresample5 7:7.1.5-0+deb13u1 → fixed in 7:7.1.6-0+deb13u1" in ff
+    assert "distro: will not fix" in _cve_line(entries[1])
+    gosu = _cve_line(entries[0])
+    assert "in `usr/local/bin/gosu`" in gosu and "govulncheck" in gosu
+
+
+def test_summary_frozen_tag_and_same_line(env):
+    # paperless (with a frozen gotenberg:8.7) lives on the demo's QNAP profile
+    from app.node.demo import DemoNode
+    env["hub"].attach_node("demo-qnap", "QNAP (demo)", "demo", lambda sink: DemoNode(sink, "qnap"))
+    for _ in range(100):
+        r = env["client"].get("/api/summary", params={"host": "demo-qnap", "min_severity": "LOW", "max_cves": 100})
+        if r.status_code == 200 and "paperless-gotenberg-1" in r.json()["text"]:
+            break
+        time.sleep(0.1)
+    text = r.json()["text"]
+    got = next(l for l in text.splitlines() if "**paperless-gotenberg-1**" in l)
+    i = text.splitlines().index(got)
+    upd = text.splitlines()[i + 1]
+    assert "no new image for tag 8.7 (image built 920 days ago)" in upd
+    assert "8.40 (newest with the same major version" in upd and "9.16 (new major version" in upd
+    assert "tag 8.7 is behind 8.40, the newest 8.x tag" in text
+    # one line per CVE inside each image's list
+    for block in text.split("\n- **")[1:]:
+        ids = [l.split(" · ")[0].strip("- ").strip() for l in block.splitlines() if l.startswith("    - CVE-")]
+        assert len(ids) == len(set(ids))
+    envs = env["client"].get("/api/environments").json()["environments"]
+    g = next(c for e in envs for c in e["containers"] if c["name"] == "paperless-gotenberg-1")
+    assert g["update"]["frozen"]["line"] == "8.40" and g["update"]["line"]["tag"] == "8.40"

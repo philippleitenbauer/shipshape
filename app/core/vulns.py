@@ -44,26 +44,41 @@ def effective_score(v: dict) -> float:
     return SEVERITY_FALLBACK_SCORE.get((v.get("sev") or "UNKNOWN").upper(), 0.0)
 
 
+SUMMARY_VERSION = 2   # 2 = counts per distinct CVE (1.1.1); stored summaries without it count per package
+
+
 def summarize(vulns: Iterable[dict]) -> dict:
+    """Counts per distinct CVE id.  Trivy reports one finding per affected package, so one ffmpeg
+    CVE can show up four times (libavcodec, libavformat, ...): it counts once, with its highest
+    severity and score, fixable if any of its packages has a fix."""
+    by_id: dict[str, dict] = {}
+    for v in vulns:
+        vid = v.get("id") or "?"
+        sev = (v.get("sev") or "UNKNOWN").upper()
+        cur = by_id.get(vid)
+        if cur is None:
+            by_id[vid] = {"sev": sev, "score": effective_score(v), "fix": bool(v.get("fix")), "kev": bool(v.get("kev"))}
+            continue
+        if SEV_RANK.get(sev, 0) > SEV_RANK.get(cur["sev"], 0):
+            cur["sev"] = sev
+        cur["score"] = max(cur["score"], effective_score(v))
+        cur["fix"] = cur["fix"] or bool(v.get("fix"))
+        cur["kev"] = cur["kev"] or bool(v.get("kev"))
     counts = {s: 0 for s in SEVERITIES}
     max_cvss = 0.0
-    fixable = 0
-    fixable_high = 0
-    kev = 0
-    total = 0
-    for v in vulns:
-        total += 1
-        sev = (v.get("sev") or "UNKNOWN").upper()
-        counts[sev if sev in counts else "UNKNOWN"] += 1
-        max_cvss = max(max_cvss, effective_score(v))
-        if v.get("fix"):
+    fixable = fixable_high = kev = 0
+    for e in by_id.values():
+        counts[e["sev"] if e["sev"] in counts else "UNKNOWN"] += 1
+        max_cvss = max(max_cvss, e["score"])
+        if e["fix"]:
             fixable += 1
-            if sev in ("CRITICAL", "HIGH"):
+            if e["sev"] in ("CRITICAL", "HIGH"):
                 fixable_high += 1
-        if v.get("kev"):
+        if e["kev"]:
             kev += 1
     return {
-        "total": total,
+        "v": SUMMARY_VERSION,
+        "total": len(by_id),
         "counts": counts,
         "max_cvss": round(max_cvss, 1),
         "fixable": fixable,

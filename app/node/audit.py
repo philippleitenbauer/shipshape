@@ -149,7 +149,9 @@ def audit_container(inspect: dict, image: dict | None, is_self: bool = False) ->
             days = int((time.time() - created) / 86400)
             findings.append(_f("stale_image", "medium", f"Image was built {days} days ago",
                                "Old images accumulate unpatched vulnerabilities.",
-                               "Check whether the project still publishes updates or switch to a maintained image."))
+                               "A fixed version tag (like 8.7) is never rebuilt: move to the newest tag of the same "
+                               "line, or a floating one (like 8). If no newer tag exists, check whether the project "
+                               "is still maintained."))
 
     # secrets in environment variables (names only - never values)
     image_env = {e.split("=", 1)[0] for e in ((image or {}).get("Config") or {}).get("Env") or []}

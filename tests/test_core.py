@@ -44,17 +44,28 @@ def test_repo_digests_for_matches_only_same_repo():
 
 
 @pytest.mark.parametrize("current,tags,expected", [
-    ("1.25.3", ["1.25.2", "1.25.4", "1.26.0", "2.0.0", "latest"], {"tag": "2.0.0", "kind": "major"}),
-    ("1.25.3-alpine", ["1.25.4", "1.26.1-alpine", "1.26.1-bookworm"], {"tag": "1.26.1-alpine", "kind": "minor"}),
-    ("v1.120.0", ["v1.120.1", "1.200.0", "v1.121.0-rc1"], {"tag": "v1.120.1", "kind": "patch"}),
-    ("1.25", ["1.25.9", "1.26"], {"tag": "1.26", "kind": "minor"}),          # same component count
+    ("1.25.3", ["1.25.2", "1.25.4", "1.26.0", "2.0.0", "latest"],
+     {"tag": "2.0.0", "kind": "major", "line": {"tag": "1.26.0", "kind": "minor"}}),
+    ("1.25.3-alpine", ["1.25.4", "1.26.1-alpine", "1.26.1-bookworm"], {"tag": "1.26.1-alpine", "kind": "minor", "line": None}),
+    ("v1.120.0", ["v1.120.1", "1.200.0", "v1.121.0-rc1"], {"tag": "v1.120.1", "kind": "patch", "line": None}),
+    ("1.25", ["1.25.9", "1.26"], {"tag": "1.26", "kind": "minor", "line": None}),   # same component count
     ("2.1.0", ["2.0.9", "2.1.0"], None),
     ("latest", ["1.0.0"], None),
     ("20240101", ["20250101"], None),                                          # dates are not semver
-    ("4.0.1-ls12", ["4.0.2-ls15", "4.0.3"], {"tag": "4.0.2-ls15", "kind": "patch"}),
+    ("4.0.1-ls12", ["4.0.2-ls15", "4.0.3"], {"tag": "4.0.2-ls15", "kind": "patch", "line": None}),
+    # the paperless case: a frozen 8.7 tag, Gotenberg 9 is a breaking major
+    ("8.7", ["8.7", "8.38", "8.40", "9.0", "9.16", "8"], {"tag": "9.16", "kind": "major", "line": {"tag": "8.40", "kind": "minor"}}),
+    ("7", ["7", "8", "7.4"], {"tag": "8", "kind": "major", "line": None}),   # floating major tag: no line
 ])
 def test_find_newer_tag(current, tags, expected):
     assert refs.find_newer_tag(current, tags) == expected
+
+
+def test_same_line_newer():
+    assert refs.same_line_newer({"tag": "9.16", "kind": "major", "line": {"tag": "8.40", "kind": "minor"}}) == {"tag": "8.40", "kind": "minor"}
+    assert refs.same_line_newer({"tag": "1.26", "kind": "minor"}) == {"tag": "1.26", "kind": "minor"}
+    assert refs.same_line_newer({"tag": "8", "kind": "major", "line": None}) is None
+    assert refs.same_line_newer(None) is None
 
 
 # ---------------------------------------------------------------- CVSS
@@ -166,3 +177,13 @@ def test_split_respects_limit_and_never_emits_empty_parts():
     assert parts == ["y" * 20, "z" * 5]
     parts = _split("a" * 45, 20)
     assert parts == ["a" * 20, "a" * 20, "a" * 5]
+
+
+def test_summarize_counts_each_cve_once():
+    # one ffmpeg CVE reported for four packages, the same CVE once more with a fix
+    vs = [{"id": "CVE-1", "pkg": p, "sev": "CRITICAL", "cvss": 9.8, "fix": ""} for p in ("libavcodec61", "libavformat61", "libavutil59", "libswresample5")]
+    vs += [{"id": "CVE-2", "pkg": "a", "sev": "MEDIUM", "cvss": 5.0, "fix": ""},
+           {"id": "CVE-2", "pkg": "b", "sev": "HIGH", "cvss": 7.5, "fix": "1.2", "kev": True}]
+    s = vulns.summarize(vs)
+    assert s["total"] == 2 and s["counts"]["CRITICAL"] == 1 and s["counts"]["HIGH"] == 1 and s["counts"]["MEDIUM"] == 0
+    assert s["fixable"] == 1 and s["fixable_high"] == 1 and s["kev"] == 1 and s["max_cvss"] == 9.8

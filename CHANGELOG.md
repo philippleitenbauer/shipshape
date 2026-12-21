@@ -2,6 +2,37 @@
 
 The release workflow publishes the section of the tagged version as the GitHub release notes.
 
+## 1.1.1
+
+More accurate update hints and CVE counts. These changes come from checking a real paperless-ngx
+report against the paperless source.
+
+```sh
+docker pull ghcr.io/philippleitenbauer/shipshape:1.1.1
+```
+
+- **Newer tags within the same major version.** When the newest tag is a new major version,
+  Shipshape now also shows the newest tag with the same major version. For example, for
+  `gotenberg:8.7` it shows 8.40 next to 9.16. A move within the same major version is usually
+  safe; a new major version can break the app that uses it. Paperless, for instance, does not
+  support Gotenberg 9 yet. Tag results stored by an older version are re-checked on the next check.
+- **Fixed version tags that are no longer rebuilt.** A tag like `8.7` never gets a new image, so its
+  digest never changes and it used to show as "up to date". It now shows "Tag not rebuilt",
+  with the image's age and the newer tag of the same major version. This also appears as a reason in
+  the environment and in the summary.
+- **Old-image advice.** The fix text now explains fixed version tags and no longer suggests
+  switching to another image when the project is maintained.
+- **CVE counts.** Counts are now distinct CVEs. Trivy reports one finding per affected package,
+  so one ffmpeg CVE used to count four times. Stored scans of newer images are rescanned
+  once, so the "block if worse" check never compares old and new counts.
+- **Summary report:**
+  - Each CVE gets one line, with all of its packages.
+  - The Linux distribution's own rating is shown ("distro: will not fix", "fix deferred").
+  - Findings in binaries and libraries name the file they are in.
+  - Go findings in `gosu` carry a note that its maintainers consider them not applicable.
+  - Update lines distinguish a safe same-version move from a new major version.
+- **Notifications** for newer tags name both the same-major tag and the new major version.
+
 ## 1.1.0
 
 Adds a text summary of all issues, to paste into an AI assistant, a ticket or a chat.
