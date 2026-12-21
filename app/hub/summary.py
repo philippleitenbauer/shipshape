@@ -257,12 +257,15 @@ def render(data: dict, min_severity: str = "HIGH", max_cves: int = DEFAULT_MAX_C
     legend = [
         "## Legend",
         "Priority combines CVE severity, known exploitation, end-of-life status, exposure and settings. "
-        "CVSS is the base score from NVD where available, else the vendor's or GitHub's. CISA KEV means the "
+        "CVSS is the base score from NVD where available, else the vendor's or GitHub's. The severity word is "
+        "the scanner's preferred source's rating and can differ from the CVSS band (HIGH next to CVSS 9.8). CISA KEV means the "
         "CVE is known to be exploited in the wild. EPSS is the probability of exploitation in the next 30 days. "
         f"CVE lists show {min_severity.lower()} and above (plus every KEV entry), the {max_cves} most important "
         "per image, KEV first, then by score; each CVE appears once with all its affected packages. "
         "'distro: will not fix' or 'fix deferred' is the Linux distribution's own rating that the issue is minor "
-        "or does not affect its build. 'in <path>' names the binary or library file a non-OS finding is in.",
+        "or does not affect its build. 'in <path>' names the binary or library file a non-OS finding is in; for a "
+        "compiled Go or Rust binary that means the library version is built in, not that the program uses the "
+        "vulnerable function, and the fix is a newer build of that binary (usually a newer image).",
     ]
 
     # ---------------------------------------------------------------- environments

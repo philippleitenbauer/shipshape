@@ -155,7 +155,7 @@ class DemoNode:
                 eosl = name == "watchtower-old"
                 images[iid] = {"refs": [ref], "scanned_at": now() - r.randint(1, 20) * 3600, "status": "ok", "error": None,
                                "os": {"family": "alpine" if "alpine" in ref else "debian", "name": "3.12.0" if eosl else "12.7", "eosl": eosl},
-                               "vulns": _vulns(profile + ref, nv, crit), "scanner": "0.73.0"}
+                               "vulns": _vulns(profile + ref, nv, crit), "scanner": "0.77.0"}
                 newer = None
                 if ref.endswith(("v1.119.0",)):
                     newer = {"tag": "v1.123.0", "kind": "minor", "line": None}
@@ -239,7 +239,7 @@ class DemoNode:
                         c["ref_image_id"] = c["image_id"]
                         img_vulns = _vulns(c["image_id"], max(1, len(self.state["images"].get(_iid(self.profile + c["image_ref"]), {}).get("vulns", [])) // 3), 0.02)
                         self.state["images"][c["image_id"]] = {"refs": [c["image_ref"]], "scanned_at": now(), "status": "ok", "error": None,
-                                                               "os": {"family": "debian", "name": "12.8", "eosl": False}, "vulns": img_vulns, "scanner": "0.73.0"}
+                                                               "os": {"family": "debian", "name": "12.8", "eosl": False}, "vulns": img_vulns, "scanner": "0.77.0"}
                         self.state["updates"][c["image_ref"]]["status"] = "up_to_date"
                         changed.append(c.get("service") or c["name"])
                     msg = f"Updated {', '.join(changed)}" if changed else "Nothing to update"
@@ -274,7 +274,7 @@ class DemoNode:
                      "api_version": "1.43", "docker_ok": True, "docker_error": None, "node_version": __version__, "mode": "demo",
                      "readonly": False, "helper_available": True,
                      "self_container": "shipshape-shipshape-1" if self.profile == "nas" else "shipshape-agent",
-                     "trivy_version": "0.73.0", "trivy_db": {"updated_at": now() - 5 * 3600, "present": True}},
+                     "trivy_version": "0.77.0", "trivy_db": {"updated_at": now() - 5 * 3600, "present": True}},
             "last_check": self._last_check,
             "next_check": self._next_check,
             "environments": st["environments"],

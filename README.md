@@ -229,8 +229,12 @@ Precedence: portal setting for the container → label → portal setting for th
   to create containers with arbitrary mounts, and that is root-equivalent anyway. A proxy is
   useful mostly with `AGENT_READONLY=true`, where read-only API access (containers, images
   including image export for Trivy, networks, info) is enough.
-- Scanner versions are pinned in the `Dockerfile` (`TRIVY_VERSION`). Trivy 0.69.4 was a
-  compromised release, so bump the version deliberately and never use `latest`.
+- Tool versions are pinned in the `Dockerfile` (the Trivy and docker CLI `FROM` lines). Trivy
+  0.69.4 was a compromised release, so bump the version deliberately and never use `latest`.
+  Dependabot proposes bumps as pull requests, and CI scans every image with its own
+  Trivy before it is pushed: a critical CVE that has a fix stops the run, so no image or
+  release goes out.
+- The bundled docker CLI and compose need Docker 19.03 (API 1.40) or newer on the host.
 
 ## Try it without Docker
 

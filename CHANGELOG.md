@@ -2,6 +2,28 @@
 
 The release workflow publishes the section of the tagged version as the GitHub release notes.
 
+## 1.1.2
+
+Security update of the tools inside the Shipshape image. Shipshape's report on itself showed
+2 critical and 91 high CVEs, nearly all in the bundled docker CLI, buildx and Trivy binaries.
+
+```sh
+docker pull ghcr.io/philippleitenbauer/shipshape:1.1.2
+```
+
+- The docker CLI, compose and buildx now come from `docker:29-cli` (Docker 29.10, compose 5.8,
+  buildx 0.39). `docker:27-cli` had not been rebuilt since February 2025, so it kept old Go
+  and BuildKit versions. The CLI still works with hosts down to Docker 19.03 (API 1.40), which
+  covers current Synology DSM and QNAP Container Station.
+- Trivy 0.77.0 (was 0.73.0), with fixed oras-go and golang.org/x libraries.
+- CI now scans every image with its own Trivy before pushing it. A critical CVE that has a fix
+  stops the run, so no image and no release go out. Pull requests (Dependabot's too) get the same
+  scan; the weekly rebuild only warns, so OS patches still ship.
+- Dependabot proposes weekly bumps for the Trivy and docker CLI images, the GitHub actions and
+  the Python packages.
+- The text summary's legend explains that a CVE in a compiled Go binary means the library is
+  built in, not necessarily used, and that the severity word can differ from the CVSS band.
+
 ## 1.1.1
 
 More accurate update hints and CVE counts. These changes come from checking a real paperless-ngx

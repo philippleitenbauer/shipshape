@@ -7,12 +7,16 @@
 #
 # Tool versions are pinned on purpose.  Trivy v0.69.4 was a compromised release
 # (March 2026): never use "latest" for the scanner, bump deliberately.
-ARG TRIVY_VERSION=0.73.0
-ARG DOCKER_CLI_VERSION=27
+#
+# The docker CLI image must track the major version Docker still maintains: the official
+# image rebuilds only that one (with current compose/buildx and Go), older majors freeze.
+# docker:27-cli stopped in February 2025 and piled up Go and BuildKit CVEs.  The CLI talks
+# to daemons down to API 1.40 (Docker 19.03), so NAS hosts with older Docker still work.
+# The FROM lines are literal so Dependabot can propose bumps; CI scans every image.
 ARG PYTHON_VERSION=3.12
 
-FROM aquasec/trivy:${TRIVY_VERSION} AS trivy
-FROM docker:${DOCKER_CLI_VERSION}-cli AS dockercli
+FROM aquasec/trivy:0.77.0 AS trivy
+FROM docker:29-cli AS dockercli
 
 FROM python:${PYTHON_VERSION}-slim
 

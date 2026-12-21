@@ -7,6 +7,10 @@
 #                        (Shipshape's self-update then rolls it out)
 #   pull request      -> tests + build only, nothing is pushed
 #
+# Before anything is pushed, the amd64 image is scanned with the Trivy inside it.  A critical
+# CVE that has a fix stops the run, so no image and no release go out: bump the FROM line in the
+# Dockerfile that brings it in.  The weekly rebuild only warns, so OS patches still ship.
+#
 # Actions are pinned to commit SHAs (comment = release).  Tags of popular actions have been
 # hijacked before, and this image ends up holding the Docker socket.
 
@@ -106,6 +110,32 @@ jobs:
             org.opencontainers.image.title=Shipshape
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.description=Docker / compose update manager with vulnerability scanning (Trivy, CVSS, KEV, EPSS, end-of-life)
+
+      # Shipshape scans itself before release, so a stale base or tool image is caught here and
+      # not first on your hosts.  Same cache as the push below, so this costs one amd64 build.
+      - name: Build amd64 for the scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: shipshape:scan
+          no-cache: ${{ github.event_name == 'schedule' }}
+          cache-from: type=gha
+
+      - name: Scan for fixable critical CVEs
+        continue-on-error: ${{ github.event_name == 'schedule' }}
+        run: |
+          scan() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock shipshape:scan \
+              trivy image --image-src docker --scanners vuln --ignore-unfixed --no-progress \
+              "$@" shipshape:scan
+          }
+          echo "Fixable HIGH and CRITICAL CVEs (for information):"
+          scan --severity HIGH,CRITICAL
+          echo "Failing on fixable CRITICAL CVEs:"
+          scan --severity CRITICAL --exit-code 1 --quiet
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

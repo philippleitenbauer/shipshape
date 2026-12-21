@@ -1,0 +1,26 @@
+# Weekly pull requests for pinned versions.  Review them like any change: Trivy 0.69.4 was a
+# compromised release, so a scanner bump is never merged blindly.
+#   docker          -> the trivy and docker CLI FROM lines in the Dockerfile
+#                      (python stays on the PYTHON_VERSION argument, bumped by hand with CI's)
+#   github-actions  -> the SHA-pinned actions in .github/workflows
+#   pip             -> requirements.txt
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
